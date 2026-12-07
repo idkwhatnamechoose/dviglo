@@ -1,0 +1,12 @@
+node_modules/
+dist/
+bin/
+obj/
+*.user
+.vs/
+.DS_Store
+.env
+
+*.tsbuildinfo
+vite.config.js
+vite.config.d.ts
