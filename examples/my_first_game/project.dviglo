@@ -1,0 +1,38 @@
+{
+  "engine": "dviglo",
+  "version": "0.1.0",
+  "name": "my-first-game",
+  "displayName": "My First Game",
+  "description": "Example 3D game built with Dviglo Engine",
+  "author": "Dviglo Team",
+  "template": "3d",
+  "entry": "src/main.ds",
+  "scene": "assets/scenes/main.scene",
+  "build": {
+    "outputDir": "./build",
+    "targets": {
+      "windows": { "enabled": true, "arch": "x64" },
+      "linux": { "enabled": true, "arch": "x64" },
+      "macos": { "enabled": true, "arch": "universal" },
+      "web": { "enabled": true },
+      "android": { "enabled": true, "minSdk": 21 },
+      "ios": { "enabled": true, "minVersion": "14.0" },
+      "ps5": { "enabled": true },
+      "ps4": { "enabled": true },
+      "ps3": { "enabled": true },
+      "psvita": { "enabled": true },
+      "xbox_series": { "enabled": true },
+      "xbox_one": { "enabled": true },
+      "xbox360": { "enabled": true },
+      "switch": { "enabled": true }
+    },
+    "resolution": { "width": 1920, "height": 1080 },
+    "orientation": "any",
+    "compression": true
+  },
+  "settings": {
+    "renderMode": "3d",
+    "physics": { "gravity": -9.81, "fixedDt": 0.0167 },
+    "audio": { "maxChannels": 32 }
+  }
+}

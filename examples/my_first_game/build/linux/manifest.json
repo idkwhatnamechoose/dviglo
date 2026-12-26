@@ -1,0 +1,20 @@
+{
+  "engine": "Dviglo",
+  "engineVersion": "0.1.0",
+  "game": "my-first-game",
+  "gameVersion": "0.1.0",
+  "platform": "Linux",
+  "platformTarget": "linux",
+  "format": "x86_64",
+  "architecture": "x64",
+  "renderer": "OpenGL + WebGL2",
+  "runtime": "linux",
+  "buildDate": "2026-12-26T18:37:26.999Z",
+  "stats": {
+    "scripts": 2,
+    "textures": 0,
+    "audio": 0,
+    "models": 0,
+    "totalSize": 237
+  }
+}

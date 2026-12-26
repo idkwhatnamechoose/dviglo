@@ -1,0 +1,17 @@
+{
+  "game": {
+    "name": "my-first-game",
+    "displayName": "My First Game",
+    "version": "0.1.0",
+    "engine": "dviglo",
+    "engineVersion": "0.1.0"
+  },
+  "scripts": 1,
+  "assets": {
+    "textures": 0,
+    "audio": 0,
+    "models": 0
+  },
+  "totalSize": 1172,
+  "buildDate": "2026-12-26T18:37:27.019Z"
+}

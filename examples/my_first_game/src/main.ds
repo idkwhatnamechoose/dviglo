@@ -1,0 +1,118 @@
+// My First Game — Dviglo Engine
+// Example 3D game
+
+entity Player {
+  var speed = 5.0
+  var jumpForce = 7.0
+  var health = 100
+  var maxHealth = 100
+  var isGrounded = false
+
+  on start {
+    print("Game Started! Move with WASD, jump with Space")
+    setPosition(0, 1, 0)
+  }
+
+  on update {
+    var mx = 0
+    var mz = 0
+
+    if input.key("KeyW") { mz = -1 }
+    if input.key("KeyS") { mz = 1 }
+    if input.key("KeyA") { mx = -1 }
+    if input.key("KeyD") { mx = 1 }
+
+    move(mx * speed, 0, mz * speed)
+
+    if input.key("Space") and isGrounded {
+      move(0, jumpForce, 0)
+      isGrounded = false
+    }
+
+    // Health regen
+    if health < maxHealth {
+      health += 0.5 * time.deltaTime
+    }
+  }
+
+  on collision(other) {
+    if other.tags.has("ground") {
+      isGrounded = true
+    }
+    if other.tags.has("enemy") {
+      health -= 10
+      print("Ouch! Health: " + str(health))
+    }
+    if other.tags.has("coin") {
+      print("Coin collected!")
+    }
+  }
+
+  func takeDamage(amount) {
+    health -= amount
+    if health <= 0 {
+      print("Game Over!")
+      health = maxHealth
+      setPosition(0, 1, 0)
+    }
+  }
+}
+
+entity Enemy {
+  var speed = 2.0
+  var health = 50
+  var detectionRange = 8.0
+  var patrolRadius = 5.0
+  var patrolAngle = 0
+
+  on update {
+    patrolAngle += time.deltaTime
+
+    var px = Math.cos(patrolAngle) * patrolRadius
+    var pz = Math.sin(patrolAngle) * patrolRadius
+    setPosition(px, 1, pz)
+  }
+
+  on collision(other) {
+    health -= 25
+    if health <= 0 {
+      print("Enemy defeated!")
+      destroy()
+    }
+  }
+}
+
+entity Coin {
+  var rotationSpeed = 2.0
+  var bobSpeed = 3.0
+  var time_elapsed = 0
+
+  on update {
+    time_elapsed += time.deltaTime
+    rotate(0, rotationSpeed, 0)
+  }
+
+  on collision(other) {
+    if other.tags.has("player") {
+      print("Coin collected!")
+      destroy()
+    }
+  }
+}
+
+entity Platform {
+  var moveSpeed = 1.0
+  var moveRange = 5.0
+  var startPos = 0
+  var time_elapsed = 0
+
+  on start {
+    startPos = getPosition().x
+  }
+
+  on update {
+    time_elapsed += time.deltaTime
+    var offset = Math.sin(time_elapsed * moveSpeed) * moveRange
+    setPosition(startPos + offset, getPosition().y, getPosition().z)
+  }
+}

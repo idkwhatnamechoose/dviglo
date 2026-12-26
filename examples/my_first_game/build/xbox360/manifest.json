@@ -1,0 +1,20 @@
+{
+  "engine": "Dviglo",
+  "engineVersion": "0.1.0",
+  "game": "my-first-game",
+  "gameVersion": "0.1.0",
+  "platform": "Xbox 360",
+  "platformTarget": "xbox360",
+  "format": "xex",
+  "architecture": "PPC (Xenon)",
+  "renderer": "DirectX 9",
+  "runtime": "xbox360",
+  "buildDate": "2026-12-26T18:37:27.080Z",
+  "stats": {
+    "scripts": 13,
+    "textures": 0,
+    "audio": 0,
+    "models": 0,
+    "totalSize": 2831
+  }
+}

@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "description": "Dviglo Game Engine — 2D/3D cross-platform game engine with visual scripting",
   "main": "editor/src/main.js",
+  "bin": {
+    "dviglo": "./cli/dviglo.js"
+  },
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
