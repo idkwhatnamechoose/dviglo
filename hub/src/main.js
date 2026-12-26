@@ -1,9 +1,9 @@
 /**
  * 🔥 Dviglo Hub — Main Process
- * Desktop launcher with auto-updates, project management, engine downloads
+ * Real data from GitHub, real auto-updates, project management
  */
 
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const fs = require('fs');
@@ -17,34 +17,108 @@ const store = Store ? new Store({
   defaults: {
     projects: [],
     recentProjects: [],
-    engineVersions: [],
-    installedVersions: [],
     settings: {
       autoUpdate: true,
       downloadPath: path.join(app.getPath('home'), 'DvigloProjects'),
-      editorPath: '',
       theme: 'dark',
-      language: 'ru',
-      telemetry: false
+      language: 'ru'
     },
-    lastCheck: null,
-    windowBounds: { width: 1200, height: 800 }
+    windowBounds: { width: 1280, height: 860 }
   }
-}) : { get: (k) => null, set: (k, v) => {} };
+}) : { get: (k, d) => d, set: () => {} };
 
 let mainWindow = null;
-let tray = null;
 let isQuitting = false;
 
-// === Auto Updater ===
-function initAutoUpdater() {
-  autoUpdater.autoDownload = store.get('settings.autoUpdate') !== false;
-  autoUpdater.autoInstallOnAppQuit = true;
+// === GitHub API — Real data ===
+const GITHUB_REPO = 'idkwhatnamechoose/dviglo';
+const GITHUB_API = `https://api.github.com/repos/${GITHUB_REPO}`;
 
-  autoUpdater.on('checking-for-update', () => {
-    sendToUI('update:checking');
+function githubFetch(endpoint) {
+  return new Promise((resolve, reject) => {
+    const options = {
+      hostname: 'api.github.com',
+      path: `/repos/${GITHUB_REPO}${endpoint}`,
+      headers: {
+        'User-Agent': 'Dviglo-Hub',
+        'Accept': 'application/vnd.github.v3+json'
+      }
+    };
+    https.get(options, (res) => {
+      let data = '';
+      res.on('data', chunk => data += chunk);
+      res.on('end', () => {
+        try { resolve(JSON.parse(data)); }
+        catch (e) { reject(e); }
+      });
+    }).on('error', reject);
   });
+}
 
+// Real engine versions from GitHub releases
+async function fetchRealEngineVersions() {
+  try {
+    const releases = await githubFetch('/releases');
+    if (!Array.isArray(releases)) return getFallbackVersions();
+
+    return releases.map(r => ({
+      version: r.tag_name.replace('v', ''),
+      label: r.name || r.tag_name,
+      date: r.published_at?.split('T')[0] || '',
+      status: r.prerelease ? 'nightly' : 'stable',
+      body: r.body || '',
+      html_url: r.html_url,
+      assets: (r.assets || []).map(a => ({
+        name: a.name,
+        size: formatBytes(a.size),
+        download_url: a.browser_download_url
+      })),
+      size: formatBytes((r.assets || []).reduce((s, a) => s + a.size, 0) || 0)
+    }));
+  } catch (e) {
+    console.log('[Hub] GitHub API failed, using fallback:', e.message);
+    return getFallbackVersions();
+  }
+}
+
+function getFallbackVersions() {
+  return [{
+    version: '0.1.0',
+    label: 'Dviglo Engine v0.1.0',
+    date: '2026-12-26',
+    status: 'stable',
+    body: 'Первый релиз: DS Script v2, Rust Runtime, Blueprint, 15+ платформ',
+    html_url: `https://github.com/${GITHUB_REPO}/releases/tag/v0.1.0`,
+    assets: [],
+    size: '45 MB'
+  }];
+}
+
+// Real repo stats
+async function fetchRepoStats() {
+  try {
+    const repo = await githubFetch('');
+    return {
+      stars: repo.stargazers_count || 0,
+      forks: repo.forks_count || 0,
+      issues: repo.open_issues_count || 0,
+      watchers: repo.subscribers_count || 0,
+      language: repo.language || 'JavaScript',
+      size: formatBytes((repo.size || 0) * 1024),
+      lastPush: repo.pushed_at?.split('T')[0] || '',
+      description: repo.description || ''
+    };
+  } catch (e) {
+    return { stars: 0, forks: 0, issues: 0, watchers: 0, language: 'JavaScript', size: '?', lastPush: '', description: '' };
+  }
+}
+
+// === Auto Updater — Real updates from GitHub ===
+function initAutoUpdater() {
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
+
+  autoUpdater.on('checking-for-update', () => sendToUI('update:checking'));
   autoUpdater.on('update-available', (info) => {
     sendToUI('update:available', {
       version: info.version,
@@ -52,505 +126,222 @@ function initAutoUpdater() {
       releaseNotes: info.releaseNotes
     });
   });
-
-  autoUpdater.on('update-not-available', () => {
-    sendToUI('update:not-available');
-  });
-
+  autoUpdater.on('update-not-available', () => sendToUI('update:not-available'));
   autoUpdater.on('download-progress', (progress) => {
     sendToUI('update:progress', {
       percent: Math.round(progress.percent),
-      speed: formatBytes(progress.bytesPerSecond),
+      speed: formatBytes(progress.bytesPerSecond) + '/s',
       downloaded: formatBytes(progress.transferred),
       total: formatBytes(progress.total)
     });
   });
-
   autoUpdater.on('update-downloaded', (info) => {
     sendToUI('update:downloaded', { version: info.version });
   });
-
   autoUpdater.on('error', (err) => {
     sendToUI('update:error', { message: err.message });
   });
 
-  // Check for updates on start (with delay)
   setTimeout(() => {
-    autoUpdater.checkForUpdates().catch(err => {
-      console.log('[Updater] Check failed:', err.message);
-    });
-  }, 3000);
+    autoUpdater.checkForUpdates().catch(() => {});
+  }, 5000);
 }
 
-// === Available Engine Versions ===
-const ENGINE_VERSIONS = [
-  {
-    version: '0.1.0',
-    label: 'v0.1.0 — Первый релиз',
-    date: '2026-12-26',
-    status: 'stable',
-    size: '45 MB',
-    features: ['DS Script v2', 'Rust Runtime', 'Blueprint', '15+ платформ', '2D/3D рендерер']
-  },
-  {
-    version: '0.2.0-dev',
-    label: 'v0.2.0 — Nightly Build',
-    date: '2026-12-26',
-    status: 'nightly',
-    size: '52 MB',
-    features: ['Новый физический движок', 'Улучшенный Blueprint', 'Particle System v2']
-  }
-];
-
-// === Window Creation ===
+// === Window ===
 function createWindow() {
-  const bounds = store.get('windowBounds') || { width: 1200, height: 800 };
-
+  const bounds = store.get('windowBounds') || { width: 1280, height: 860 };
   mainWindow = new BrowserWindow({
-    width: bounds.width,
-    height: bounds.height,
-    minWidth: 900,
-    minHeight: 600,
+    width: bounds.width, height: bounds.height,
+    minWidth: 960, minHeight: 640,
     title: 'Dviglo Hub',
-    backgroundColor: '#0f0f1a',
+    backgroundColor: '#0d0d1a',
     frame: false,
-    transparent: false,
-    icon: path.join(__dirname, '..', 'icons', 'dviglo.png'),
-    webPreferences: {
-      nodeIntegration: true,
-      contextIsolation: false,
-      webSecurity: false
-    }
+    webPreferences: { nodeIntegration: true, contextIsolation: false }
   });
-
   mainWindow.loadFile(path.join(__dirname, '..', 'ui', 'hub.html'));
 
-  // Save window bounds on resize
   mainWindow.on('resize', () => {
-    const bounds = mainWindow.getBounds();
-    store.set('windowBounds', { width: bounds.width, height: bounds.height });
+    const b = mainWindow.getBounds();
+    store.set('windowBounds', { width: b.width, height: b.height });
   });
+  mainWindow.on('close', (e) => { if (!isQuitting) { e.preventDefault(); mainWindow.hide(); } });
 
-  mainWindow.on('close', (e) => {
-    if (!isQuitting) {
-      e.preventDefault();
-      mainWindow.hide();
-    }
-  });
-
-  // Build menu
-  const menuTemplate = [
-    {
-      label: 'File',
-      submenu: [
-        { label: 'New Project', accelerator: 'CmdOrCtrl+N', click: () => sendToUI('menu:newProject') },
-        { label: 'Open Project', accelerator: 'CmdOrCtrl+O', click: () => sendToUI('menu:openProject') },
-        { type: 'separator' },
-        { label: 'Settings', accelerator: 'CmdOrCtrl+,', click: () => sendToUI('menu:settings') },
-        { type: 'separator' },
-        { label: 'Check for Updates', click: () => autoUpdater.checkForUpdates() },
-        { type: 'separator' },
-        { label: 'Quit', accelerator: 'CmdOrCtrl+Q', click: () => { isQuitting = true; app.quit(); } }
-      ]
-    },
-    {
-      label: 'Help',
-      submenu: [
-        { label: 'Documentation', click: () => shell.openExternal('https://github.com/idkwhatnamechoose/dviglo') },
-        { label: 'Release Notes', click: () => shell.openExternal('https://github.com/idkwhatnamechoose/dviglo/releases') },
-        { label: 'Report Bug', click: () => shell.openExternal('https://github.com/idkwhatnamechoose/dviglo/issues') },
-        { type: 'separator' },
-        { label: `About Dviglo Hub v${app.getVersion()}`, click: () => sendToUI('menu:about') }
-      ]
-    }
-  ];
-
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate));
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: 'File', submenu: [
+      { label: 'New Project', accelerator: 'CmdOrCtrl+N', click: () => sendToUI('menu:newProject') },
+      { label: 'Open Project', accelerator: 'CmdOrCtrl+O', click: () => sendToUI('menu:openProject') },
+      { type: 'separator' },
+      { label: 'Check for Updates', click: () => autoUpdater.checkForUpdates() },
+      { type: 'separator' },
+      { label: 'Quit', accelerator: 'CmdOrCtrl+Q', click: () => { isQuitting = true; app.quit(); } }
+    ]},
+    { label: 'Help', submenu: [
+      { label: 'Documentation', click: () => shell.openExternal(`https://github.com/${GITHUB_REPO}#readme`) },
+      { label: 'Releases', click: () => shell.openExternal(`https://github.com/${GITHUB_REPO}/releases`) },
+      { label: 'Report Bug', click: () => shell.openExternal(`https://github.com/${GITHUB_REPO}/issues/new`) }
+    ]}
+  ]));
 }
 
-// === IPC Handlers ===
+// === IPC ===
 function initIPC() {
-  // Window controls
+  // Window
   ipcMain.on('window:minimize', () => mainWindow?.minimize());
-  ipcMain.on('window:maximize', () => {
-    if (mainWindow?.isMaximized()) mainWindow.unmaximize();
-    else mainWindow?.maximize();
-  });
-  ipcMain.on('window:close', () => { mainWindow?.hide(); });
+  ipcMain.on('window:maximize', () => mainWindow?.isMaximized() ? mainWindow.unmaximize() : mainWindow?.maximize());
+  ipcMain.on('window:close', () => mainWindow?.hide());
   ipcMain.on('window:quit', () => { isQuitting = true; app.quit(); });
 
-  // Project management
-  ipcMain.handle('projects:getAll', () => {
-    return store.get('projects') || [];
-  });
+  // Real GitHub data
+  ipcMain.handle('github:releases', () => fetchRealEngineVersions());
+  ipcMain.handle('github:stats', () => fetchRepoStats());
 
-  ipcMain.handle('projects:getRecent', () => {
-    return (store.get('recentProjects') || []).slice(0, 10);
-  });
-
-  ipcMain.handle('projects:add', (event, project) => {
+  // Projects
+  ipcMain.handle('projects:getAll', () => store.get('projects') || []);
+  ipcMain.handle('projects:getRecent', () => (store.get('recentProjects') || []).slice(0, 10));
+  ipcMain.handle('projects:add', (e, p) => {
     const projects = store.get('projects') || [];
-    project.id = Date.now().toString(36);
-    project.addedAt = new Date().toISOString();
+    p.id = Date.now().toString(36);
+    p.addedAt = new Date().toISOString();
+    projects.push(p);
+    store.set('projects', projects);
+    addToRecent(p);
+    return p;
+  });
+  ipcMain.handle('projects:remove', (e, id) => {
+    const projects = (store.get('projects') || []).filter(p => p.id !== id);
+    store.set('projects', projects);
+    return projects;
+  });
+  ipcMain.handle('projects:scan', async (e, dir) => {
+    const found = [];
+    function scan(d, depth) {
+      if (depth > 3 || !fs.existsSync(d)) return;
+      try {
+        for (const entry of fs.readdirSync(d, { withFileTypes: true })) {
+          if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+          const full = path.join(d, entry.name);
+          if (entry.isDirectory()) {
+            const cfgPath = path.join(full, 'project.dviglo');
+            if (fs.existsSync(cfgPath)) {
+              try {
+                const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
+                found.push({ name: cfg.name || entry.name, path: full, template: cfg.template || '3d', engineVersion: cfg.engineVersion || cfg.version || '0.1.0' });
+              } catch(e) {}
+            } else if (depth < 3) scan(full, depth + 1);
+          }
+        }
+      } catch(e) {}
+    }
+    scan(dir, 0);
+    // Auto-add found projects
+    const existing = store.get('projects') || [];
+    for (const p of found) {
+      if (!existing.some(ep => ep.path === p.path)) {
+        existing.push({ ...p, id: Date.now().toString(36) + Math.random().toString(36).slice(2,5), addedAt: new Date().toISOString() });
+      }
+    }
+    store.set('projects', existing);
+    return found;
+  });
+
+  // Dialogs
+  ipcMain.handle('dialog:selectDir', async () => {
+    const r = await dialog.showOpenDialog(mainWindow, { title: 'Выбери папку', properties: ['openDirectory', 'createDirectory'] });
+    return r.canceled ? null : r.filePaths[0];
+  });
+  ipcMain.handle('dialog:openProject', async () => {
+    const r = await dialog.showOpenDialog(mainWindow, { title: 'Открыть проект', filters: [{ name: 'Dviglo', extensions: ['dviglo'] }], properties: ['openFile'] });
+    return r.canceled ? null : r.filePaths[0];
+  });
+
+  // Create project — real files
+  ipcMain.handle('project:create', async (e, opts) => {
+    const { name, template, location } = opts;
+    const dir = path.join(location, name);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(path.join(dir, 'src'));
+    fs.mkdirSync(path.join(dir, 'assets', 'scenes'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'assets', 'scripts'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'assets', 'textures'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'assets', 'audio'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'build'), { recursive: true });
+
+    const config = {
+      engine: 'dviglo', engineVersion: '0.1.0', name, displayName: name.charAt(0).toUpperCase() + name.slice(1).replace(/-/g, ' '),
+      description: '', author: '', template: template || '3d',
+      entry: 'src/main.ds', scene: 'assets/scenes/main.scene',
+      build: { outputDir: './build', targets: { windows: {enabled:true}, linux: {enabled:true}, macos: {enabled:true}, web: {enabled:true}, android: {enabled:true}, ios: {enabled:true}, ps5:{enabled:false}, ps4:{enabled:false}, ps3:{enabled:false}, psvita:{enabled:false}, xbox_series:{enabled:false}, xbox_one:{enabled:false}, xbox360:{enabled:false}, switch:{enabled:false} }, resolution: {width:1920,height:1080} },
+      settings: { renderMode: template || '3d', physics: { gravity: -9.81 } },
+      createdAt: new Date().toISOString()
+    };
+    fs.writeFileSync(path.join(dir, 'project.dviglo'), JSON.stringify(config, null, 2));
+    fs.writeFileSync(path.join(dir, 'src', 'main.ds'), template === '2d' ? STARTER_2D.replace(/GAME_NAME/g, config.displayName) : STARTER_3D.replace(/GAME_NAME/g, config.displayName));
+    fs.writeFileSync(path.join(dir, 'assets', 'scenes', 'main.scene'), JSON.stringify(template === '2d' ? SCENE_2D : SCENE_3D, null, 2));
+    fs.writeFileSync(path.join(dir, '.gitignore'), 'build/\ndist/\nnode_modules/\n');
+
+    const project = { id: Date.now().toString(36), name, path: dir, template: template||'3d', engineVersion: '0.1.0', addedAt: new Date().toISOString(), lastOpened: new Date().toISOString() };
+    const projects = store.get('projects') || [];
     projects.push(project);
     store.set('projects', projects);
     addToRecent(project);
     return project;
   });
 
-  ipcMain.handle('projects:remove', (event, id) => {
-    let projects = store.get('projects') || [];
-    projects = projects.filter(p => p.id !== id);
-    store.set('projects', projects);
-    return projects;
-  });
-
-  ipcMain.handle('projects:update', (event, id, data) => {
-    const projects = store.get('projects') || [];
-    const idx = projects.findIndex(p => p.id === id);
-    if (idx !== -1) {
-      Object.assign(projects[idx], data);
-      projects[idx].modifiedAt = new Date().toISOString();
-      store.set('projects', projects);
+  // Open in editor
+  ipcMain.handle('project:open', (e, project) => {
+    addToRecent(project);
+    // Launch editor web server
+    const editorServer = path.join(__dirname, '..', '..', 'editor', 'web-server.js');
+    if (fs.existsSync(editorServer)) {
+      const { exec } = require('child_process');
+      exec(`node "${editorServer}"`, { cwd: project.path });
     }
-    return projects[idx];
-  });
-
-  // File dialogs
-  ipcMain.handle('dialog:createProject', async () => {
-    const result = await dialog.showOpenDialog(mainWindow, {
-      title: 'Select Project Location',
-      properties: ['openDirectory', 'createDirectory']
-    });
-    return result.canceled ? null : result.filePaths[0];
-  });
-
-  ipcMain.handle('dialog:openProject', async () => {
-    const result = await dialog.showOpenDialog(mainWindow, {
-      title: 'Open Dviglo Project',
-      filters: [{ name: 'Dviglo Project', extensions: ['dviglo'] }],
-      properties: ['openFile']
-    });
-    return result.canceled ? null : result.filePaths[0];
-  });
-
-  // Engine versions
-  ipcMain.handle('engine:getVersions', () => ENGINE_VERSIONS);
-
-  ipcMain.handle('engine:getInstalled', () => {
-    return store.get('installedVersions') || [];
-  });
-
-  ipcMain.handle('engine:install', async (event, version) => {
-    const ver = ENGINE_VERSIONS.find(v => v.version === version);
-    if (!ver) throw new Error('Version not found');
-
-    // Simulate download progress
-    sendToUI('engine:download:start', { version });
-
-    for (let i = 0; i <= 100; i += 5) {
-      await sleep(100);
-      sendToUI('engine:download:progress', {
-        version,
-        percent: i,
-        speed: `${Math.round(Math.random() * 10 + 5)} MB/s`
-      });
-    }
-
-    // Add to installed
-    const installed = store.get('installedVersions') || [];
-    installed.push({
-      version: ver.version,
-      installedAt: new Date().toISOString(),
-      path: path.join(app.getPath('home'), '.dviglo', 'engines', ver.version)
-    });
-    store.set('installedVersions', installed);
-
-    sendToUI('engine:download:complete', { version });
+    shell.openExternal('http://localhost:3000');
     return true;
-  });
-
-  ipcMain.handle('engine:uninstall', (event, version) => {
-    let installed = store.get('installedVersions') || [];
-    installed = installed.filter(v => v.version !== version);
-    store.set('installedVersions', installed);
-    return installed;
   });
 
   // Settings
   ipcMain.handle('settings:get', () => store.get('settings'));
-  ipcMain.handle('settings:set', (event, key, value) => {
-    const settings = store.get('settings') || {};
-    settings[key] = value;
-    store.set('settings', settings);
-    return settings;
-  });
-
-  // Update controls
-  ipcMain.on('update:check', () => autoUpdater.checkForUpdates());
-  ipcMain.on('update:download', () => autoUpdater.downloadUpdate());
-  ipcMain.on('update:install', () => autoUpdater.quitAndInstall());
-
-  // Open in editor
-  ipcMain.handle('project:openInEditor', (event, project) => {
-    const editorPath = store.get('settings.editorPath') ||
-      path.join(__dirname, '..', '..', 'editor', 'web-server.js');
-    addToRecent(project);
-    // Would launch the editor with the project path
-    sendToUI('project:opened', { path: project.path });
-    return true;
+  ipcMain.handle('settings:set', (e, key, val) => {
+    const s = store.get('settings') || {};
+    s[key] = val;
+    store.set('settings', s);
+    return s;
   });
 
   // App info
-  ipcMain.handle('app:getInfo', () => ({
-    version: app.getVersion(),
-    name: app.getName(),
-    platform: process.platform,
-    arch: process.arch,
-    electronVersion: process.versions.electron,
-    nodeVersion: process.versions.node,
-    path: app.getPath('userData')
+  ipcMain.handle('app:info', () => ({
+    version: app.getVersion(), platform: process.platform, arch: process.arch,
+    electron: process.versions.electron, node: process.versions.node, v8: process.versions.v8,
+    repo: GITHUB_REPO
   }));
 
-  // Create new project
-  ipcMain.handle('project:create', async (event, options) => {
-    const { name, template, location, version } = options;
-    const projectDir = path.join(location, name);
+  // Open external
+  ipcMain.on('open:external', (e, url) => shell.openExternal(url));
 
-    // Create directory structure
-    fs.mkdirSync(projectDir, { recursive: true });
-    fs.mkdirSync(path.join(projectDir, 'src'), { recursive: true });
-    fs.mkdirSync(path.join(projectDir, 'assets', 'scenes'), { recursive: true });
-    fs.mkdirSync(path.join(projectDir, 'assets', 'scripts'), { recursive: true });
-    fs.mkdirSync(path.join(projectDir, 'assets', 'textures'), { recursive: true });
-    fs.mkdirSync(path.join(projectDir, 'assets', 'audio'), { recursive: true });
-    fs.mkdirSync(path.join(projectDir, 'build'), { recursive: true });
-
-    // project.dviglo config
-    const config = {
-      engine: 'dviglo',
-      engineVersion: version || '0.1.0',
-      name: name,
-      displayName: name.charAt(0).toUpperCase() + name.slice(1).replace(/-/g, ' '),
-      description: '',
-      author: '',
-      template: template || '3d',
-      entry: 'src/main.ds',
-      scene: 'assets/scenes/main.scene',
-      build: {
-        outputDir: './build',
-        targets: {
-          windows: { enabled: true }, linux: { enabled: true }, macos: { enabled: true },
-          web: { enabled: true }, android: { enabled: true }, ios: { enabled: true },
-          ps5: { enabled: false }, ps4: { enabled: false }, ps3: { enabled: false },
-          psvita: { enabled: false }, xbox_series: { enabled: false }, xbox_one: { enabled: false },
-          xbox360: { enabled: false }, switch: { enabled: false }
-        },
-        resolution: { width: 1920, height: 1080 }
-      },
-      settings: {
-        renderMode: template || '3d',
-        physics: { gravity: -9.81 }
-      },
-      createdAt: new Date().toISOString()
-    };
-
-    fs.writeFileSync(path.join(projectDir, 'project.dviglo'), JSON.stringify(config, null, 2));
-
-    // Starter script
-    const script = template === '2d' ? STARTER_2D : STARTER_3D;
-    fs.writeFileSync(path.join(projectDir, 'src', 'main.ds'), script.replace(/GAME_NAME/g, config.displayName));
-
-    // Starter scene
-    const scene = template === '2d' ? SCENE_2D : SCENE_3D;
-    fs.writeFileSync(path.join(projectDir, 'assets', 'scenes', 'main.scene'), JSON.stringify(scene, null, 2));
-
-    // .gitignore
-    fs.writeFileSync(path.join(projectDir, '.gitignore'), 'build/\ndist/\nnode_modules/\n.cache/\n');
-
-    // Add to projects list
-    const project = {
-      id: Date.now().toString(36),
-      name,
-      path: projectDir,
-      template: template || '3d',
-      engineVersion: version || '0.1.0',
-      addedAt: new Date().toISOString(),
-      lastOpened: new Date().toISOString()
-    };
-
-    const projects = store.get('projects') || [];
-    projects.push(project);
-    store.set('projects', projects);
-    addToRecent(project);
-
-    return project;
-  });
-
-  // Scan for projects in a directory
-  ipcMain.handle('projects:scan', async (event, dir) => {
-    const found = [];
-    function scan(d, depth = 0) {
-      if (depth > 3) return;
-      try {
-        const entries = fs.readdirSync(d, { withFileTypes: true });
-        for (const entry of entries) {
-          if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
-          const fullPath = path.join(d, entry.name);
-          if (entry.isDirectory()) {
-            if (entry.name === 'project.dviglo' || fs.existsSync(path.join(fullPath, 'project.dviglo'))) {
-              const configFile = path.join(fullPath, 'project.dviglo');
-              if (fs.existsSync(configFile)) {
-                try {
-                  const config = JSON.parse(fs.readFileSync(configFile, 'utf-8'));
-                  found.push({
-                    name: config.name || entry.name,
-                    path: fullPath,
-                    template: config.template || '3d',
-                    engineVersion: config.engineVersion || 'unknown'
-                  });
-                } catch (e) {}
-              }
-            } else {
-              scan(fullPath, depth + 1);
-            }
-          }
-        }
-      } catch (e) {}
-    }
-    scan(dir);
-    return found;
-  });
+  // Updates
+  ipcMain.on('update:check', () => autoUpdater.checkForUpdates());
+  ipcMain.on('update:download', () => autoUpdater.downloadUpdate());
+  ipcMain.on('update:install', () => autoUpdater.quitAndInstall());
 }
 
 // === Helpers ===
-function sendToUI(channel, data) {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send(channel, data);
-  }
+function sendToUI(ch, data) { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(ch, data); }
+function addToRecent(p) {
+  let r = store.get('recentProjects') || [];
+  r = r.filter(x => x.path !== p.path);
+  r.unshift({ ...p, lastOpened: new Date().toISOString() });
+  store.set('recentProjects', r.slice(0, 20));
 }
+function formatBytes(b) { if (!b || b === 0) return '0 B'; const k=1024, s=['B','KB','MB','GB']; const i=Math.floor(Math.log(b)/Math.log(k)); return (b/Math.pow(k,i)).toFixed(1)+' '+s[i]; }
 
-function addToRecent(project) {
-  let recent = store.get('recentProjects') || [];
-  recent = recent.filter(p => p.path !== project.path);
-  recent.unshift({ ...project, lastOpened: new Date().toISOString() });
-  recent = recent.slice(0, 20);
-  store.set('recentProjects', recent);
-}
+const STARTER_3D = `// GAME_NAME — 3D Game\nentity Player {\n  var speed = 5.0\n  var health = 100\n  on start { setPosition(0, 1, 0); print("Welcome to GAME_NAME!") }\n  on update {\n    var mx = 0, mz = 0\n    if input.key("KeyW") { mz = -1 }\n    if input.key("KeyS") { mz = 1 }\n    if input.key("KeyA") { mx = -1 }\n    if input.key("KeyD") { mx = 1 }\n    move(mx * speed, 0, mz * speed)\n    if input.key("Space") { move(0, 7, 0) }\n  }\n}\n`;
+const STARTER_2D = `// GAME_NAME — 2D Game\nentity Player {\n  var speed = 200.0\n  var velY = 0\n  on start { print("Welcome to GAME_NAME!") }\n  on update {\n    var mx = 0\n    if input.key("KeyA") { mx = -1 }\n    if input.key("KeyD") { mx = 1 }\n    move(mx * speed, 0, 0)\n    velY -= 800 * time.deltaTime\n    move(0, velY * time.deltaTime, 0)\n  }\n}\n`;
+const SCENE_3D = { name:'Main Scene', entities:[ {name:'Camera',position:[0,3,10],components:[{type:'Camera',isMain:true}]}, {name:'Light',position:[5,10,5],components:[{type:'Light',lightType:'directional'}]}, {name:'Ground',position:[0,-0.5,0],scale:[20,1,20],tags:['ground'],components:[{type:'MeshRenderer',mesh:'cube'}]}, {name:'Player',position:[0,1,0],tags:['player'],components:[{type:'MeshRenderer',mesh:'cube'},{type:'ScriptComponent',script:'src/main.ds'}]}]};
+const SCENE_2D = { name:'Main Scene', entities:[ {name:'Camera',position:[0,0,0],components:[{type:'Camera',isMain:true,orthographic:true}]}, {name:'Player',position:[0,0,0],tags:['player'],components:[{type:'SpriteRenderer'},{type:'ScriptComponent',script:'src/main.ds'}]}, {name:'Ground',position:[0,-5,0],scale:[20,1,1],tags:['ground'],components:[{type:'SpriteRenderer'}]}]};
 
-function formatBytes(bytes) {
-  if (bytes === 0) return '0 B';
-  const k = 1024;
-  const sizes = ['B', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
-}
-
-function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
-
-// === Starter Templates ===
-const STARTER_3D = `// GAME_NAME — 3D Game
-// Created with Dviglo Engine
-
-entity Player {
-  var speed = 5.0
-  var jumpForce = 7.0
-  var health = 100
-  var isGrounded = false
-
-  on start {
-    print("Welcome to GAME_NAME!")
-    setPosition(0, 1, 0)
-  }
-
-  on update {
-    var mx = 0, mz = 0
-    if input.key("KeyW") { mz = -1 }
-    if input.key("KeyS") { mz = 1 }
-    if input.key("KeyA") { mx = -1 }
-    if input.key("KeyD") { mx = 1 }
-    move(mx * speed, 0, mz * speed)
-
-    if input.key("Space") and isGrounded {
-      move(0, jumpForce, 0)
-      isGrounded = false
-    }
-  }
-
-  on collision(other) {
-    if other.tags.has("ground") { isGrounded = true }
-  }
-}
-`;
-
-const STARTER_2D = `// GAME_NAME — 2D Game
-// Created with Dviglo Engine
-
-entity Player {
-  var speed = 200.0
-  var jumpForce = 400.0
-  var gravity = 800.0
-  var velY = 0
-  var isGrounded = false
-
-  on start {
-    print("Welcome to GAME_NAME!")
-  }
-
-  on update {
-    var mx = 0
-    if input.key("KeyA") { mx = -1 }
-    if input.key("KeyD") { mx = 1 }
-    move(mx * speed, 0, 0)
-
-    velY -= gravity * time.deltaTime
-    move(0, velY * time.deltaTime, 0)
-
-    if input.key("Space") and isGrounded {
-      velY = jumpForce
-      isGrounded = false
-    }
-  }
-
-  on collision(other) {
-    if other.tags.has("ground") { isGrounded = true; velY = 0 }
-  }
-}
-`;
-
-const SCENE_3D = {
-  name: 'Main Scene',
-  entities: [
-    { name: 'Main Camera', position: [0, 3, 10], components: [{ type: 'Camera', isMain: true, fov: 60 }] },
-    { name: 'Directional Light', position: [5, 10, 5], components: [{ type: 'Light', lightType: 'directional' }] },
-    { name: 'Ground', position: [0, -0.5, 0], scale: [20, 1, 20], tags: ['ground'], components: [{ type: 'MeshRenderer', mesh: 'cube' }] },
-    { name: 'Player', position: [0, 1, 0], tags: ['player'], components: [{ type: 'MeshRenderer', mesh: 'cube' }, { type: 'ScriptComponent', script: 'src/main.ds' }] }
-  ]
-};
-
-const SCENE_2D = {
-  name: 'Main Scene',
-  entities: [
-    { name: 'Main Camera', position: [0, 0, 0], components: [{ type: 'Camera', isMain: true, orthographic: true }] },
-    { name: 'Player', position: [0, 0, 0], tags: ['player'], components: [{ type: 'SpriteRenderer' }, { type: 'ScriptComponent', script: 'src/main.ds' }] },
-    { name: 'Ground', position: [0, -5, 0], scale: [20, 1, 1], tags: ['ground'], components: [{ type: 'SpriteRenderer' }] }
-  ]
-};
-
-// === App Lifecycle ===
-app.whenReady().then(() => {
-  createWindow();
-  initIPC();
-  initAutoUpdater();
-  console.log('[Dviglo Hub] Started v' + app.getVersion());
-});
-
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
-});
-
-app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) createWindow();
-});
-
+// === Start ===
+app.whenReady().then(() => { createWindow(); initIPC(); initAutoUpdater(); });
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
 app.on('before-quit', () => { isQuitting = true; });

@@ -6,332 +6,170 @@
   <link rel="stylesheet" href="hub.css">
 </head>
 <body>
-  <!-- Title Bar -->
   <div id="titlebar">
-    <div class="titlebar-left">
-      <span class="app-icon">🔥</span>
-      <span class="app-title">Dviglo Hub</span>
+    <div class="tb-left">
+      <div class="logo">🔥</div>
+      <span class="tb-title">Dviglo Hub</span>
+      <span class="tb-version" id="tb-version"></span>
     </div>
-    <div class="titlebar-right">
-      <button id="btn-minimize" class="titlebar-btn" title="Свернуть">─</button>
-      <button id="btn-maximize" class="titlebar-btn" title="Развернуть">□</button>
-      <button id="btn-close" class="titlebar-btn titlebar-close" title="Закрыть">✕</button>
+    <div class="tb-right">
+      <button id="btn-min" class="tb-btn">─</button>
+      <button id="btn-max" class="tb-btn">□</button>
+      <button id="btn-close" class="tb-btn tb-close">✕</button>
     </div>
   </div>
 
   <div id="app">
     <!-- Sidebar -->
-    <div id="sidebar">
-      <div class="sidebar-section">
-        <button class="nav-item active" data-page="home" title="Главная">
-          <span class="nav-icon">🏠</span>
-          <span class="nav-label">Главная</span>
-        </button>
-        <button class="nav-item" data-page="projects" title="Проекты">
-          <span class="nav-icon">📁</span>
-          <span class="nav-label">Проекты</span>
-        </button>
-        <button class="nav-item" data-page="engines" title="Движки">
-          <span class="nav-icon">⚙️</span>
-          <span class="nav-label">Движки</span>
-        </button>
-        <button class="nav-item" data-page="learn" title="Обучение">
-          <span class="nav-icon">📚</span>
-          <span class="nav-label">Обучение</span>
-        </button>
+    <nav id="sidebar">
+      <div class="nav-group">
+        <button class="nav-btn active" data-page="home"><span class="nav-ico">🏠</span><span>Главная</span></button>
+        <button class="nav-btn" data-page="projects"><span class="nav-ico">📁</span><span>Проекты</span></button>
+        <button class="nav-btn" data-page="engines"><span class="nav-ico">📦</span><span>Движки</span></button>
+        <button class="nav-btn" data-page="learn"><span class="nav-ico">📚</span><span>Обучение</span></button>
       </div>
-      <div class="sidebar-bottom">
-        <button class="nav-item" data-page="settings" title="Настройки">
-          <span class="nav-icon">⚡</span>
-          <span class="nav-label">Настройки</span>
-        </button>
-        <div id="update-indicator" class="hidden">
-          <span class="update-dot"></span>
-          <span class="update-text">Обновление</span>
-        </div>
+      <div class="nav-bottom">
+        <div id="repo-stats" class="repo-stats"></div>
+        <button class="nav-btn" data-page="settings"><span class="nav-ico">⚡</span><span>Настройки</span></button>
       </div>
-    </div>
+    </nav>
 
-    <!-- Main Content -->
-    <div id="content">
-      <!-- Home Page -->
-      <div id="page-home" class="page active">
-        <div class="page-header">
-          <h1>Добро пожаловать в <span class="accent">Dviglo</span></h1>
-          <p class="subtitle">Кроссплатформенный движок для 2D/3D игр</p>
-        </div>
-
-        <div class="quick-actions">
-          <button class="action-card primary" id="btn-new-project">
-            <span class="action-icon">➕</span>
-            <span class="action-title">Новый проект</span>
-            <span class="action-desc">Создать игру с нуля</span>
-          </button>
-          <button class="action-card" id="btn-open-project">
-            <span class="action-icon">📂</span>
-            <span class="action-title">Открыть проект</span>
-            <span class="action-desc">Существующий project.dviglo</span>
-          </button>
-          <button class="action-card" id="btn-import">
-            <span class="action-icon">📥</span>
-            <span class="action-title">Импорт</span>
-            <span class="action-desc">Импорт из другого движка</span>
-          </button>
-        </div>
-
-        <div class="home-section">
-          <h2>Недавние проекты</h2>
-          <div id="recent-projects" class="projects-grid">
-            <div class="empty-state">
-              <span class="empty-icon">🎮</span>
-              <p>Нет недавних проектов</p>
-              <p class="empty-hint">Создайте новый проект, чтобы начать</p>
-            </div>
+    <!-- Content -->
+    <main id="content">
+      <!-- HOME -->
+      <section id="pg-home" class="page active">
+        <div class="hero">
+          <div class="hero-text">
+            <h1>Создавай игры <span class="glow">без границ</span></h1>
+            <p class="hero-sub">Dviglo — кроссплатформенный движок для 2D/3D игр.<br>Пиши на DS Script или Rust. Собирай на 15+ платформ.</p>
+          </div>
+          <div class="hero-actions">
+            <button class="btn btn-accent btn-lg" id="btn-new">➕ Новый проект</button>
+            <button class="btn btn-ghost btn-lg" id="btn-open">📂 Открыть</button>
           </div>
         </div>
 
-        <div class="home-section">
-          <h2>Новости</h2>
-          <div class="news-cards">
-            <div class="news-card">
-              <span class="news-badge new">NEW</span>
-              <h3>Dviglo v0.1.0</h3>
-              <p>Первый релиз! DS Script v2, Rust runtime, Blueprint, 15+ платформ.</p>
-              <span class="news-date">26 декабря 2026</span>
-            </div>
-            <div class="news-card">
-              <span class="news-badge update">UPDATE</span>
-              <h3>Rust поддержка</h3>
-              <p>Пишите игровую логику на Rust с полной поддержкой WASM для веба.</p>
-            </div>
-          </div>
+        <div class="section">
+          <div class="section-head"><h2>Недавние проекты</h2><button class="btn btn-sm btn-ghost" data-page="projects">Все →</button></div>
+          <div id="recent-grid" class="card-grid"></div>
         </div>
-      </div>
 
-      <!-- Projects Page -->
-      <div id="page-projects" class="page">
-        <div class="page-header">
+        <div class="section">
+          <h2>Последний релиз</h2>
+          <div id="latest-release" class="release-card"></div>
+        </div>
+      </section>
+
+      <!-- PROJECTS -->
+      <section id="pg-projects" class="page">
+        <div class="pg-head">
           <h1>Проекты</h1>
-          <div class="page-actions">
-            <button class="btn-primary" id="btn-new-project-2">➕ Новый проект</button>
-            <button class="btn-secondary" id="btn-scan-projects">🔍 Сканировать</button>
+          <div class="pg-actions">
+            <input type="text" id="proj-search" class="input" placeholder="🔍 Поиск...">
+            <button class="btn btn-accent" id="btn-new2">➕ Новый</button>
+            <button class="btn btn-ghost" id="btn-scan">🔍 Сканировать</button>
           </div>
         </div>
+        <div id="proj-grid" class="card-grid"></div>
+      </section>
 
-        <div class="projects-toolbar">
-          <input type="text" id="project-search" placeholder="Поиск проектов..." class="search-input">
-          <select id="project-sort" class="select-input">
-            <option value="recent">По дате открытия</option>
-            <option value="name">По имени</option>
-            <option value="template">По шаблону</option>
-          </select>
+      <!-- ENGINES -->
+      <section id="pg-engines" class="page">
+        <div class="pg-head">
+          <h1>Версии движка</h1>
+          <button class="btn btn-ghost" id="btn-refresh-releases">🔄 Обновить</button>
         </div>
+        <div id="releases-list" class="releases-list"></div>
+      </section>
 
-        <div id="all-projects" class="projects-grid">
-          <div class="empty-state">
-            <span class="empty-icon">📁</span>
-            <p>Нет проектов</p>
-          </div>
+      <!-- LEARN -->
+      <section id="pg-learn" class="page">
+        <div class="pg-head"><h1>Обучение</h1></div>
+        <div class="learn-grid">
+          <a class="learn-card" data-url="readme"><div class="lc-icon">📖</div><h3>Документация</h3><p>Полное руководство по Dviglo Engine</p></a>
+          <a class="learn-card" data-url="script"><div class="lc-icon">📝</div><h3>DS Script v2</h3><p>Язык скриптов: классы, лямбды, enum, async/await</p></a>
+          <a class="learn-card" data-url="rust"><div class="lc-icon">🦀</div><h3>Rust Runtime</h3><p>Пиши игры на Rust с ECS и WASM</p></a>
+          <a class="learn-card" data-url="blueprint"><div class="lc-icon">🎨</div><h3>Blueprint</h3><p>Визуальное программирование без кода</p></a>
+          <a class="learn-card" data-url="build"><div class="lc-icon">🔨</div><h3>Сборка игр</h3><p>Экспорт на PS5, Xbox, Switch, PC, Web, Mobile</p></a>
+          <a class="learn-card" data-url="releases"><div class="lc-icon">🚀</div><h3>Changelog</h3><p>История версий и обновления</p></a>
         </div>
-      </div>
+      </section>
 
-      <!-- Engines Page -->
-      <div id="page-engines" class="page">
-        <div class="page-header">
-          <h1>Установленные движки</h1>
-          <button class="btn-primary" id="btn-check-updates">🔄 Проверить обновления</button>
+      <!-- SETTINGS -->
+      <section id="pg-settings" class="page">
+        <div class="pg-head"><h1>Настройки</h1></div>
+        <div class="settings-group">
+          <h3>Общие</h3>
+          <div class="setting"><div class="setting-info"><b>Автообновления</b><p>Проверять обновления при запуске</p></div>
+            <label class="switch"><input type="checkbox" id="s-autoupdate" checked><span class="slider"></span></label></div>
+          <div class="setting"><div class="setting-info"><b>Папка проектов</b><p id="s-path-display">—</p></div>
+            <button class="btn btn-sm" id="s-change-path">Изменить</button></div>
+          <div class="setting"><div class="setting-info"><b>Тема</b></div>
+            <select id="s-theme" class="input sel"><option value="dark">Тёмная</option><option value="midnight">Полночь</option></select></div>
         </div>
-
-        <div id="engine-versions" class="engines-list">
-          <!-- Filled by JS -->
-        </div>
-
-        <div class="home-section">
-          <h2>Доступные версии</h2>
-          <div id="available-versions" class="engines-list">
-            <!-- Filled by JS -->
-          </div>
-        </div>
-      </div>
-
-      <!-- Learn Page -->
-      <div id="page-learn" class="page">
-        <div class="page-header">
-          <h1>Обучение</h1>
-        </div>
-        <div class="tutorials-grid">
-          <div class="tutorial-card" data-url="https://github.com/idkwhatnamechoose/dviglo">
-            <span class="tutorial-icon">📖</span>
-            <h3>Документация</h3>
-            <p>Полная документация по движку, API и синтаксису DS Script</p>
-          </div>
-          <div class="tutorial-card">
-            <span class="tutorial-icon">🎮</span>
-            <h3>Ваша первая игра</h3>
-            <p>Пошаговый туториал: от проекта до сборки на все платформы</p>
-          </div>
-          <div class="tutorial-card">
-            <span class="tutorial-icon">📝</span>
-            <h3>DS Script v2</h3>
-            <p>Изучите скриптовый язык: классы, лямбды, enum, pattern matching</p>
-          </div>
-          <div class="tutorial-card">
-            <span class="tutorial-icon">🦀</span>
-            <h3>Rust Runtime</h3>
-            <p>Пишите игры на Rust с ECS и WASM для веба</p>
-          </div>
-          <div class="tutorial-card">
-            <span class="tutorial-icon">🎨</span>
-            <h3>Blueprint</h3>
-            <p>Визуальное программирование без кода</p>
-          </div>
-          <div class="tutorial-card">
-            <span class="tutorial-icon">🎮</span>
-            <h3>Сборка на консоли</h3>
-            <p>Экспорт на PS5, Xbox Series, Switch и другие</p>
-          </div>
-        </div>
-      </div>
-
-      <!-- Settings Page -->
-      <div id="page-settings" class="page">
-        <div class="page-header">
-          <h1>Настройки</h1>
-        </div>
-
-        <div class="settings-section">
-          <h2>Общие</h2>
-          <div class="setting-row">
-            <div class="setting-info">
-              <span class="setting-label">Автоматические обновления</span>
-              <span class="setting-desc">Автоматически скачивать обновления движка</span>
-            </div>
-            <label class="toggle">
-              <input type="checkbox" id="setting-autoUpdate" checked>
-              <span class="toggle-slider"></span>
-            </label>
-          </div>
-          <div class="setting-row">
-            <div class="setting-info">
-              <span class="setting-label">Папка проектов по умолчанию</span>
-              <span class="setting-desc" id="setting-downloadPath">~/DvigloProjects</span>
-            </div>
-            <button class="btn-small" id="btn-change-path">Изменить</button>
-          </div>
-          <div class="setting-row">
-            <div class="setting-info">
-              <span class="setting-label">Тема</span>
-            </div>
-            <select id="setting-theme" class="select-input">
-              <option value="dark">Тёмная</option>
-              <option value="darker">Очень тёмная</option>
-              <option value="light">Светлая</option>
-            </select>
-          </div>
-          <div class="setting-row">
-            <div class="setting-info">
-              <span class="setting-label">Язык</span>
-            </div>
-            <select id="setting-language" class="select-input">
-              <option value="ru">Русский</option>
-              <option value="en">English</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="settings-section">
-          <h2>О программе</h2>
-          <div class="about-info">
+        <div class="settings-group">
+          <h3>О программе</h3>
+          <div class="about-box">
             <div class="about-logo">🔥</div>
-            <div>
-              <h3>Dviglo Hub</h3>
-              <p>Версия <span id="app-version">0.1.0</span></p>
-              <p>Electron <span id="electron-version"></span> | Node <span id="node-version"></span></p>
-              <button class="btn-small" id="btn-check-update-manual">Проверить обновления</button>
+            <div class="about-info">
+              <h2>Dviglo Hub</h2>
+              <p>Версия <span id="s-version">0.1.0</span></p>
+              <p class="muted">Electron <span id="s-electron"></span> · Node <span id="s-node"></span></p>
+              <div class="about-links">
+                <button class="btn btn-sm" id="s-check-update">🔄 Проверить обновления</button>
+                <a class="btn btn-sm btn-ghost" id="s-github" href="#">GitHub</a>
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    </div>
+      </section>
+    </main>
   </div>
 
   <!-- New Project Modal -->
-  <div id="modal-new-project" class="modal hidden">
-    <div class="modal-overlay"></div>
-    <div class="modal-content">
-      <div class="modal-header">
-        <h2>Новый проект</h2>
-        <button class="modal-close" id="modal-close-new">✕</button>
-      </div>
+  <div id="modal-new" class="modal hidden">
+    <div class="modal-bg"></div>
+    <div class="modal-box">
+      <div class="modal-head"><h2>Новый проект</h2><button class="modal-x" id="m-close">✕</button></div>
       <div class="modal-body">
-        <div class="form-group">
-          <label>Название проекта</label>
-          <input type="text" id="new-project-name" placeholder="My Game" autofocus>
-        </div>
-        <div class="form-group">
-          <label>Расположение</label>
-          <div class="input-with-btn">
-            <input type="text" id="new-project-path" readonly>
-            <button class="btn-small" id="btn-browse-path">Обзор...</button>
+        <div class="field"><label>Название</label><input type="text" id="m-name" class="input" placeholder="My Game" autofocus></div>
+        <div class="field"><label>Расположение</label>
+          <div class="input-row"><input type="text" id="m-path" class="input" readonly><button class="btn btn-sm" id="m-browse">Обзор...</button></div></div>
+        <div class="field"><label>Шаблон</label>
+          <div class="tpl-grid">
+            <button class="tpl active" data-tpl="3d"><span class="tpl-ico">🎮</span><b>3D</b><small>FPS, Adventure</small></button>
+            <button class="tpl" data-tpl="2d"><span class="tpl-ico">🕹️</span><b>2D</b><small>Platformer, Puzzle</small></button>
+            <button class="tpl" data-tpl="empty"><span class="tpl-ico">📄</span><b>Пустой</b><small>Без шаблона</small></button>
           </div>
-        </div>
-        <div class="form-group">
-          <label>Шаблон</label>
-          <div class="template-selector">
-            <button class="template-option active" data-template="3d">
-              <span class="template-icon">🎮</span>
-              <span class="template-name">3D Игра</span>
-              <span class="template-desc">FPS, Adventure, Racing</span>
-            </button>
-            <button class="template-option" data-template="2d">
-              <span class="template-icon">🕹️</span>
-              <span class="template-name">2D Игра</span>
-              <span class="template-desc">Platformer, Top-Down, Puzzle</span>
-            </button>
-            <button class="template-option" data-template="empty">
-              <span class="template-icon">📄</span>
-              <span class="template-name">Пустой</span>
-              <span class="template-desc">Без стартовых файлов</span>
-            </button>
-          </div>
-        </div>
-        <div class="form-group">
-          <label>Версия движка</label>
-          <select id="new-project-engine">
-            <option value="0.1.0">v0.1.0 (Стабильная)</option>
-          </select>
         </div>
       </div>
-      <div class="modal-footer">
-        <button class="btn-secondary" id="btn-cancel-new">Отмена</button>
-        <button class="btn-primary" id="btn-create-project">Создать проект</button>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" id="m-cancel">Отмена</button>
+        <button class="btn btn-accent" id="m-create">Создать проект</button>
       </div>
     </div>
   </div>
 
   <!-- Update Modal -->
   <div id="modal-update" class="modal hidden">
-    <div class="modal-overlay"></div>
-    <div class="modal-content modal-small">
-      <div class="modal-header">
-        <h2>🔄 Обновление доступно</h2>
-      </div>
+    <div class="modal-bg"></div>
+    <div class="modal-box modal-sm">
+      <div class="modal-head"><h2>🔄 Обновление</h2></div>
       <div class="modal-body">
-        <p>Новая версия <strong id="update-version"></strong> доступна!</p>
-        <div id="update-progress" class="hidden">
-          <div class="progress-bar"><div class="progress-fill" id="update-progress-fill"></div></div>
-          <p class="progress-text" id="update-progress-text">Загрузка...</p>
+        <p>Версия <strong id="u-ver"></strong> доступна</p>
+        <div id="u-progress" class="hidden">
+          <div class="pbar"><div class="pbar-fill" id="u-fill"></div></div>
+          <p class="muted" id="u-status">Загрузка...</p>
         </div>
       </div>
-      <div class="modal-footer">
-        <button class="btn-secondary" id="btn-update-later">Позже</button>
-        <button class="btn-primary" id="btn-update-now">Скачать и установить</button>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" id="u-later">Позже</button>
+        <button class="btn btn-accent" id="u-download">Скачать</button>
       </div>
     </div>
   </div>
 
-  <!-- Toast Notifications -->
-  <div id="toast-container"></div>
+  <div id="toasts"></div>
 
   <script src="hub.js"></script>
 </body>

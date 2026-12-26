@@ -1,433 +1,271 @@
 /**
- * 🔥 Dviglo Hub — UI Logic
+ * 🔥 Dviglo Hub — UI Logic (Real Data)
  */
-
 const { ipcRenderer } = require('electron');
 
-// === State ===
-let currentPage = 'home';
-let projects = [];
-let recentProjects = [];
-let engineVersions = [];
-let installedVersions = [];
-let selectedTemplate = '3d';
+let projects = [], recent = [], releases = [], repoStats = {}, selectedTpl = '3d';
 
-// === Init ===
 async function init() {
-  // Load data
-  projects = await ipcRenderer.invoke('projects:getAll') || [];
-  recentProjects = await ipcRenderer.invoke('projects:getRecent') || [];
-  engineVersions = await ipcRenderer.invoke('engine:getVersions') || [];
-  installedVersions = await ipcRenderer.invoke('engine:getInstalled') || [];
+  projects = await ipc('projects:getAll') || [];
+  recent = await ipc('projects:getRecent') || [];
+  releases = await ipc('github:releases') || [];
+  repoStats = await ipc('github:stats') || {};
 
-  const appInfo = await ipcRenderer.invoke('app:getInfo');
-  document.getElementById('app-version').textContent = appInfo.version;
-  document.getElementById('electron-version').textContent = appInfo.electronVersion;
-  document.getElementById('node-version').textContent = appInfo.nodeVersion;
+  const info = await ipc('app:info');
+  document.getElementById('tb-version').textContent = 'v' + info.version;
+  document.getElementById('s-version').textContent = info.version;
+  document.getElementById('s-electron').textContent = info.electron;
+  document.getElementById('s-node').textContent = info.node;
+  document.getElementById('s-github').href = `https://github.com/${info.repo}`;
 
-  // Render
-  renderRecentProjects();
-  renderAllProjects();
-  renderEngineVersions();
+  render();
+  bind();
+  loadSettings();
 
-  // Events
-  initNavigation();
-  initWindowControls();
-  initProjectActions();
-  initModalActions();
-  initSettings();
-  initUpdateListeners();
-
-  console.log('[Hub] Initialized');
+  // Poll for release updates every 10 min
+  setInterval(async () => {
+    releases = await ipc('github:releases') || [];
+    renderReleases();
+    renderLatestRelease();
+  }, 600000);
 }
 
-// === Navigation ===
-function initNavigation() {
-  document.querySelectorAll('.nav-item[data-page]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const page = btn.dataset.page;
-      switchPage(page);
+function ipc(ch, ...args) { return ipcRenderer.invoke(ch, ...args); }
+
+function render() {
+  renderRecent();
+  renderProjects();
+  renderReleases();
+  renderLatestRelease();
+  renderRepoStats();
+}
+
+// === Render Functions ===
+function renderRecent() {
+  const el = document.getElementById('recent-grid');
+  if (!recent.length) { el.innerHTML = '<div class="empty"><span>🎮</span><p>Нет недавних проектов</p></div>'; return; }
+  el.innerHTML = recent.map(p => projCard(p)).join('');
+  bindCards(el);
+}
+
+function renderProjects(filter = '') {
+  const el = document.getElementById('proj-grid');
+  let list = projects;
+  if (filter) list = list.filter(p => p.name.toLowerCase().includes(filter));
+  if (!list.length) { el.innerHTML = `<div class="empty"><span>📁</span><p>${filter ? 'Ничего не найдено' : 'Нет проектов'}</p><p style="margin-top:8px"><button class="btn btn-accent" onclick="showNewModal()">➕ Создать</button></p></div>`; return; }
+  el.innerHTML = list.map(p => projCard(p)).join('');
+  bindCards(el);
+}
+
+function projCard(p) {
+  const tplClass = p.template === '2d' ? 't2d' : 't3d';
+  const tplLabel = p.template === '2d' ? '2D' : '3D';
+  const opened = p.lastOpened ? new Date(p.lastOpened).toLocaleDateString('ru-RU') : '';
+  return `<div class="proj-card" data-id="${p.id}" data-path="${esc(p.path)}">
+    <div class="p-name">${esc(p.name)}</div>
+    <div class="p-path" title="${esc(p.path)}">${esc(p.path)}</div>
+    <div class="p-meta">
+      <span class="p-tag ${tplClass}">${tplLabel}</span>
+      <span class="p-tag">v${p.engineVersion || '0.1.0'}</span>
+      ${opened ? `<span class="p-tag">${opened}</span>` : ''}
+    </div>
+  </div>`;
+}
+
+function bindCards(container) {
+  container.querySelectorAll('.proj-card').forEach(card => {
+    card.addEventListener('click', async () => {
+      const p = projects.find(x => x.id === card.dataset.id) || recent.find(x => x.id === card.dataset.id);
+      if (p) { await ipc('project:open', p); toast('Открываю ' + p.name, 'ok'); }
     });
   });
+}
+
+function renderReleases() {
+  const el = document.getElementById('releases-list');
+  if (!releases.length) { el.innerHTML = '<div class="empty"><span>📦</span><p>Нет данных. Проверь подключение к интернету.</p></div>'; return; }
+  el.innerHTML = releases.map(r => `<div class="rel-card">
+    <div class="rel-head">
+      <span class="rel-badge ${r.status}">${r.status === 'stable' ? 'Стабильная' : 'Nightly'}</span>
+      <b style="font-size:17px">${esc(r.label || r.version)}</b>
+      <span style="color:var(--tx3);font-size:12px;margin-left:auto">${r.date || ''}</span>
+    </div>
+    <div class="rel-body">${esc((r.body || '').split('\n').slice(0, 6).join('\n'))}</div>
+    ${r.assets && r.assets.length ? `<div class="rel-assets">${r.assets.map(a => `<span class="rc-asset" data-url="${esc(a.download_url)}">${esc(a.name)} (${a.size})</span>`).join('')}</div>` : ''}
+    <div class="rel-foot">
+      ${r.html_url ? `<a class="btn btn-sm btn-ghost" href="${esc(r.html_url)}" onclick="openUrl('${esc(r.html_url)}');return false">GitHub Release →</a>` : ''}
+      <span style="color:var(--tx3);font-size:12px">${r.size || ''}</span>
+    </div>
+  </div>`).join('');
+
+  el.querySelectorAll('.rc-asset').forEach(a => {
+    a.addEventListener('click', () => { if (a.dataset.url) openUrl(a.dataset.url); });
+  });
+}
+
+function renderLatestRelease() {
+  const el = document.getElementById('latest-release');
+  if (!releases.length) { el.innerHTML = '<p style="color:var(--tx3)">Загрузка...</p>'; return; }
+  const r = releases[0];
+  el.innerHTML = `
+    <div class="rc-head">
+      <span class="rc-ver">${esc(r.label || r.version)}</span>
+      <span class="rel-badge ${r.status}">${r.status === 'stable' ? 'Стабильная' : 'Nightly'}</span>
+      <span class="rc-date">${r.date || ''}</span>
+    </div>
+    <div class="rc-body">${esc((r.body || '').split('\n').slice(0, 4).join('\n'))}</div>
+    <div class="rc-assets">
+      ${(r.assets || []).slice(0, 5).map(a => `<span class="rc-asset" data-url="${esc(a.download_url)}">${esc(a.name)} (${a.size})</span>`).join('')}
+    </div>
+    ${r.html_url ? `<div style="margin-top:12px"><a class="btn btn-sm btn-ghost" href="${esc(r.html_url)}" onclick="openUrl('${esc(r.html_url)}');return false">Все релизы →</a></div>` : ''}
+  `;
+  el.querySelectorAll('.rc-asset').forEach(a => {
+    a.addEventListener('click', () => { if (a.dataset.url) openUrl(a.dataset.url); });
+  });
+}
+
+function renderRepoStats() {
+  const el = document.getElementById('repo-stats');
+  if (!repoStats.stars && repoStats.stars !== 0) { el.innerHTML = ''; return; }
+  el.innerHTML = `⭐ <b>${repoStats.stars}</b> stars · 🍴 <b>${repoStats.forks}</b> forks<br>📦 ${repoStats.size} · 🕐 ${repoStats.lastPush || '—'}`;
+}
+
+// === Event Bindings ===
+function bind() {
+  // Navigation
+  document.querySelectorAll('[data-page]').forEach(btn => {
+    btn.addEventListener('click', () => switchPage(btn.dataset.page));
+  });
+
+  // Window controls
+  document.getElementById('btn-min').onclick = () => ipcRenderer.send('window:minimize');
+  document.getElementById('btn-max').onclick = () => ipcRenderer.send('window:maximize');
+  document.getElementById('btn-close').onclick = () => ipcRenderer.send('window:close');
+
+  // Home actions
+  document.getElementById('btn-new').onclick = showNewModal;
+  document.getElementById('btn-open').onclick = async () => {
+    const f = await ipc('dialog:openProject');
+    if (f) { toast('Проект открыт', 'ok'); projects = await ipc('projects:getAll'); recent = await ipc('projects:getRecent'); render(); }
+  };
+
+  // Projects page
+  document.getElementById('btn-new2').onclick = showNewModal;
+  document.getElementById('btn-scan').onclick = async () => {
+    const dir = await ipc('dialog:selectDir');
+    if (dir) { const found = await ipc('projects:scan', dir); projects = await ipc('projects:getAll'); render(); toast(`Найдено ${found.length} проектов`, 'info'); }
+  };
+  document.getElementById('proj-search').oninput = (e) => renderProjects(e.target.value.toLowerCase());
+
+  // Engines page
+  document.getElementById('btn-refresh-releases').onclick = async () => {
+    toast('Загрузка из GitHub...', 'info');
+    releases = await ipc('github:releases') || [];
+    renderReleases(); renderLatestRelease();
+    toast('Обновлено', 'ok');
+  };
+
+  // Learn links
+  const repoUrl = 'https://github.com/idkwhatnamechoose/dviglo';
+  const learnUrls = { readme: repoUrl + '#readme', script: repoUrl + '/tree/main/engine/scripting', rust: repoUrl + '/tree/main/rust', blueprint: repoUrl + '/tree/main/engine/scripting/BlueprintEngine.js', build: repoUrl + '/tree/main/build', releases: repoUrl + '/releases' };
+  document.querySelectorAll('.learn-card').forEach(c => {
+    c.addEventListener('click', () => { const key = c.dataset.url; if (learnUrls[key]) openUrl(learnUrls[key]); });
+  });
+
+  // New Project Modal
+  document.getElementById('m-close').onclick = hideNewModal;
+  document.getElementById('m-cancel').onclick = hideNewModal;
+  document.querySelector('#modal-new .modal-bg').onclick = hideNewModal;
+  document.getElementById('m-browse').onclick = async () => {
+    const dir = await ipc('dialog:selectDir');
+    if (dir) document.getElementById('m-path').value = dir;
+  };
+  document.querySelectorAll('.tpl').forEach(b => {
+    b.onclick = () => { document.querySelectorAll('.tpl').forEach(x => x.classList.remove('active')); b.classList.add('active'); selectedTpl = b.dataset.tpl; };
+  });
+  document.getElementById('m-create').onclick = async () => {
+    const name = document.getElementById('m-name').value.trim();
+    const path = document.getElementById('m-path').value.trim();
+    if (!name) return toast('Введи название', 'err');
+    if (!path) return toast('Выбери папку', 'err');
+    try {
+      await ipc('project:create', { name, template: selectedTpl, location: path });
+      projects = await ipc('projects:getAll'); recent = await ipc('projects:getRecent');
+      render(); hideNewModal(); toast(`Проект "${name}" создан!`, 'ok');
+    } catch(e) { toast('Ошибка: ' + e.message, 'err'); }
+  };
+
+  // Settings
+  document.getElementById('s-change-path').onclick = async () => {
+    const dir = await ipc('dialog:selectDir');
+    if (dir) { await ipcRenderer.invoke('settings:set', 'downloadPath', dir); document.getElementById('s-path-display').textContent = dir; }
+  };
+  document.getElementById('s-check-update').onclick = () => { ipcRenderer.send('update:check'); toast('Проверка обновлений...', 'info'); };
+  document.getElementById('s-autoupdate').onchange = (e) => ipcRenderer.invoke('settings:set', 'autoUpdate', e.target.checked);
+
+  // Update modal
+  document.getElementById('u-later').onclick = () => document.getElementById('modal-update').classList.add('hidden');
+  document.getElementById('u-download').onclick = () => {
+    ipcRenderer.send('update:download');
+    document.getElementById('u-progress').classList.remove('hidden');
+    document.getElementById('u-download').disabled = true;
+    document.getElementById('u-download').textContent = 'Загрузка...';
+  };
+
+  // IPC listeners
+  ipcRenderer.on('update:available', (e, info) => {
+    document.getElementById('u-ver').textContent = info.version;
+    document.getElementById('modal-update').classList.remove('hidden');
+  });
+  ipcRenderer.on('update:progress', (e, d) => {
+    document.getElementById('u-fill').style.width = d.percent + '%';
+    document.getElementById('u-status').textContent = `${d.percent}% — ${d.speed} — ${d.downloaded}/${d.total}`;
+  });
+  ipcRenderer.on('update:downloaded', () => {
+    document.getElementById('u-fill').style.width = '100%';
+    document.getElementById('u-status').textContent = 'Готово!';
+    document.getElementById('u-download').textContent = 'Установить';
+    document.getElementById('u-download').disabled = false;
+    document.getElementById('u-download').onclick = () => ipcRenderer.send('update:install');
+    toast('Обновление скачано! Перезапусти для установки.', 'ok');
+  });
+  ipcRenderer.on('update:not-available', () => toast('У тебя последняя версия!', 'ok'));
+  ipcRenderer.on('update:error', (e, d) => toast('Ошибка: ' + d.message, 'err'));
+  ipcRenderer.on('menu:newProject', showNewModal);
 }
 
 function switchPage(page) {
-  currentPage = page;
-  document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
-  document.querySelector(`.nav-item[data-page="${page}"]`)?.classList.add('active');
-  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
-  document.getElementById(`page-${page}`)?.classList.add('active');
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.page === page));
+  document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === 'pg-' + page));
 }
 
-// === Window Controls ===
-function initWindowControls() {
-  document.getElementById('btn-minimize')?.addEventListener('click', () => ipcRenderer.send('window:minimize'));
-  document.getElementById('btn-maximize')?.addEventListener('click', () => ipcRenderer.send('window:maximize'));
-  document.getElementById('btn-close')?.addEventListener('click', () => ipcRenderer.send('window:close'));
+function showNewModal() {
+  document.getElementById('modal-new').classList.remove('hidden');
+  document.getElementById('m-name').value = '';
+  document.getElementById('m-name').focus();
+  ipc('settings:get').then(s => { if (s?.downloadPath) document.getElementById('m-path').value = s.downloadPath; });
 }
+function hideNewModal() { document.getElementById('modal-new').classList.add('hidden'); }
 
-// === Projects ===
-function initProjectActions() {
-  // New project buttons
-  document.getElementById('btn-new-project')?.addEventListener('click', showNewProjectModal);
-  document.getElementById('btn-new-project-2')?.addEventListener('click', showNewProjectModal);
-
-  // Open project
-  document.getElementById('btn-open-project')?.addEventListener('click', async () => {
-    const filePath = await ipcRenderer.invoke('dialog:openProject');
-    if (filePath) {
-      showToast('Проект открыт', 'success');
-    }
-  });
-
-  // Scan
-  document.getElementById('btn-scan-projects')?.addEventListener('click', async () => {
-    const dir = await ipcRenderer.invoke('dialog:createProject');
-    if (dir) {
-      const found = await ipcRenderer.invoke('projects:scan', dir);
-      showToast(`Найдено ${found.length} проектов`, 'info');
-      projects = await ipcRenderer.invoke('projects:getAll') || [];
-      renderAllProjects();
-    }
-  });
-
-  // Search
-  document.getElementById('project-search')?.addEventListener('input', (e) => {
-    const query = e.target.value.toLowerCase();
-    renderAllProjects(query);
-  });
-
-  // Check for engine updates
-  document.getElementById('btn-check-updates')?.addEventListener('click', () => {
-    ipcRenderer.send('update:check');
-    showToast('Проверка обновлений...', 'info');
+function loadSettings() {
+  ipc('settings:get').then(s => {
+    if (!s) return;
+    document.getElementById('s-autoupdate').checked = s.autoUpdate !== false;
+    document.getElementById('s-path-display').textContent = s.downloadPath || '—';
   });
 }
 
-function renderRecentProjects() {
-  const container = document.getElementById('recent-projects');
-  if (!container) return;
+function openUrl(url) { ipcRenderer.send('open:external', url); }
+window.openUrl = openUrl;
 
-  if (recentProjects.length === 0) {
-    container.innerHTML = `
-      <div class="empty-state">
-        <span class="empty-icon">🎮</span>
-        <p>Нет недавних проектов</p>
-        <p class="empty-hint">Создайте новый проект, чтобы начать</p>
-      </div>`;
-    return;
-  }
-
-  container.innerHTML = recentProjects.map(p => `
-    <div class="project-card" data-id="${p.id}" data-path="${p.path}">
-      <div class="project-actions">
-        <button onclick="openProjectMenu(event, '${p.id}')" title="Меню">⋯</button>
-      </div>
-      <div class="project-name">${p.name}</div>
-      <div class="project-path">${p.path}</div>
-      <div class="project-meta">
-        <span>${p.template === '2d' ? '🕹️ 2D' : '🎮 3D'}</span>
-        <span>v${p.engineVersion || '0.1.0'}</span>
-      </div>
-    </div>
-  `).join('');
-
-  // Click to open
-  container.querySelectorAll('.project-card').forEach(card => {
-    card.addEventListener('click', () => {
-      const id = card.dataset.id;
-      const project = recentProjects.find(p => p.id === id);
-      if (project) {
-        ipcRenderer.invoke('project:openInEditor', project);
-        showToast(`Открываю "${project.name}"...`, 'success');
-      }
-    });
-  });
+function toast(msg, type = 'info') {
+  const el = document.createElement('div');
+  el.className = 'toast ' + (type === 'ok' ? 'ok' : type === 'err' ? 'err' : 'info');
+  el.innerHTML = `<span>${type === 'ok' ? '✅' : type === 'err' ? '❌' : 'ℹ️'}</span><span>${msg}</span>`;
+  document.getElementById('toasts').appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transform = 'translateX(100px)'; setTimeout(() => el.remove(), 300); }, 4000);
 }
 
-function renderAllProjects(filter = '') {
-  const container = document.getElementById('all-projects');
-  if (!container) return;
+function esc(s) { if (!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
-  let filtered = projects;
-  if (filter) {
-    filtered = projects.filter(p => p.name.toLowerCase().includes(filter));
-  }
-
-  if (filtered.length === 0) {
-    container.innerHTML = `
-      <div class="empty-state">
-        <span class="empty-icon">📁</span>
-        <p>${filter ? 'Ничего не найдено' : 'Нет проектов'}</p>
-      </div>`;
-    return;
-  }
-
-  container.innerHTML = filtered.map(p => `
-    <div class="project-card" data-id="${p.id}" data-path="${p.path}">
-      <div class="project-actions">
-        <button title="Открыть">▶</button>
-        <button onclick="removeProject(event, '${p.id}')" title="Удалить">✕</button>
-      </div>
-      <div class="project-name">${p.name}</div>
-      <div class="project-path">${p.path}</div>
-      <div class="project-meta">
-        <span>${p.template === '2d' ? '🕹️ 2D' : '🎮 3D'}</span>
-        <span>v${p.engineVersion || '0.1.0'}</span>
-        <span>${p.lastOpened ? new Date(p.lastOpened).toLocaleDateString() : ''}</span>
-      </div>
-    </div>
-  `).join('');
-
-  container.querySelectorAll('.project-card').forEach(card => {
-    card.addEventListener('click', (e) => {
-      if (e.target.tagName === 'BUTTON') return;
-      const id = card.dataset.id;
-      const project = projects.find(p => p.id === id);
-      if (project) {
-        ipcRenderer.invoke('project:openInEditor', project);
-        showToast(`Открываю "${project.name}"...`, 'success');
-      }
-    });
-  });
-}
-
-window.removeProject = async function(e, id) {
-  e.stopPropagation();
-  projects = await ipcRenderer.invoke('projects:remove', id);
-  recentProjects = await ipcRenderer.invoke('projects:getRecent');
-  renderAllProjects();
-  renderRecentProjects();
-  showToast('Проект удалён', 'info');
-};
-
-// === Engine Versions ===
-function renderEngineVersions() {
-  const installed = document.getElementById('engine-versions');
-  const available = document.getElementById('available-versions');
-  if (!installed || !available) return;
-
-  const installedV = installedVersions.map(iv => {
-    const ver = engineVersions.find(v => v.version === iv.version);
-    return ver || { version: iv.version, label: `v${iv.version}`, status: 'stable', features: [], size: '??' };
-  });
-
-  if (installedV.length === 0) {
-    installed.innerHTML = `
-      <div class="empty-state">
-        <span class="empty-icon">⚙️</span>
-        <p>Нет установленных версий</p>
-      </div>`;
-  } else {
-    installed.innerHTML = installedV.map(v => `
-      <div class="engine-card">
-        <div class="engine-icon">🔥</div>
-        <div class="engine-info">
-          <h3>${v.label || v.version}</h3>
-          <div class="engine-features">
-            ${(v.features || []).map(f => `<span class="engine-feature">${f}</span>`).join('')}
-          </div>
-        </div>
-        <span class="engine-status installed">Установлен</span>
-        <div class="engine-actions">
-          <button class="btn-small" onclick="uninstallEngine('${v.version}')">Удалить</button>
-        </div>
-      </div>
-    `).join('');
-  }
-
-  const notInstalled = engineVersions.filter(v => !installedVersions.some(iv => iv.version === v.version));
-  available.innerHTML = notInstalled.map(v => `
-    <div class="engine-card">
-      <div class="engine-icon">🔥</div>
-      <div class="engine-info">
-        <h3>${v.label || v.version}</h3>
-        <div class="engine-features">
-          ${(v.features || []).map(f => `<span class="engine-feature">${f}</span>`).join('')}
-        </div>
-      </div>
-      <span class="engine-status ${v.status}">${v.status === 'stable' ? 'Стабильная' : 'Nightly'}</span>
-      <span style="font-size:12px;color:var(--text-muted)">${v.size}</span>
-      <div class="engine-actions">
-        <button class="btn-primary" onclick="installEngine('${v.version}')">Установить</button>
-      </div>
-    </div>
-  `).join('');
-}
-
-window.installEngine = async function(version) {
-  showToast(`Установка ${version}...`, 'info');
-  await ipcRenderer.invoke('engine:install', version);
-  installedVersions = await ipcRenderer.invoke('engine:getInstalled');
-  renderEngineVersions();
-  showToast(`Версия ${version} установлена!`, 'success');
-};
-
-window.uninstallEngine = async function(version) {
-  installedVersions = await ipcRenderer.invoke('engine:uninstall', version);
-  renderEngineVersions();
-  showToast('Версия удалена', 'info');
-};
-
-// === Modals ===
-function initModalActions() {
-  // New Project Modal
-  document.getElementById('modal-close-new')?.addEventListener('click', hideNewProjectModal);
-  document.getElementById('btn-cancel-new')?.addEventListener('click', hideNewProjectModal);
-  document.querySelector('#modal-new-project .modal-overlay')?.addEventListener('click', hideNewProjectModal);
-
-  document.getElementById('btn-browse-path')?.addEventListener('click', async () => {
-    const dir = await ipcRenderer.invoke('dialog:createProject');
-    if (dir) document.getElementById('new-project-path').value = dir;
-  });
-
-  document.querySelectorAll('.template-option').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.template-option').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      selectedTemplate = btn.dataset.template;
-    });
-  });
-
-  document.getElementById('btn-create-project')?.addEventListener('click', async () => {
-    const name = document.getElementById('new-project-name').value.trim();
-    const path = document.getElementById('new-project-path').value.trim();
-    const version = document.getElementById('new-project-engine').value;
-
-    if (!name) { showToast('Введите название проекта', 'error'); return; }
-    if (!path) { showToast('Выберите расположение', 'error'); return; }
-
-    try {
-      const project = await ipcRenderer.invoke('project:create', {
-        name, template: selectedTemplate, location: path, version
-      });
-      projects.push(project);
-      recentProjects = await ipcRenderer.invoke('projects:getRecent');
-      renderRecentProjects();
-      renderAllProjects();
-      hideNewProjectModal();
-      showToast(`Проект "${name}" создан!`, 'success');
-    } catch (e) {
-      showToast(`Ошибка: ${e.message}`, 'error');
-    }
-  });
-
-  // Update Modal
-  document.getElementById('btn-update-later')?.addEventListener('click', () => {
-    document.getElementById('modal-update').classList.add('hidden');
-  });
-  document.getElementById('btn-update-now')?.addEventListener('click', () => {
-    ipcRenderer.send('update:download');
-    document.getElementById('update-progress').classList.remove('hidden');
-    document.getElementById('btn-update-now').disabled = true;
-  });
-}
-
-function showNewProjectModal() {
-  document.getElementById('modal-new-project').classList.remove('hidden');
-  document.getElementById('new-project-name').value = '';
-  document.getElementById('new-project-name').focus();
-
-  // Set default path
-  ipcRenderer.invoke('settings:get').then(settings => {
-    document.getElementById('new-project-path').value = settings?.downloadPath || '';
-  });
-}
-
-function hideNewProjectModal() {
-  document.getElementById('modal-new-project').classList.add('hidden');
-}
-
-// === Settings ===
-function initSettings() {
-  ipcRenderer.invoke('settings:get').then(settings => {
-    if (!settings) return;
-    document.getElementById('setting-autoUpdate').checked = settings.autoUpdate !== false;
-    document.getElementById('setting-downloadPath').textContent = settings.downloadPath || '';
-    document.getElementById('setting-theme').value = settings.theme || 'dark';
-    document.getElementById('setting-language').value = settings.language || 'ru';
-  });
-
-  document.getElementById('setting-autoUpdate')?.addEventListener('change', (e) => {
-    ipcRenderer.invoke('settings:set', 'autoUpdate', e.target.checked);
-  });
-  document.getElementById('setting-theme')?.addEventListener('change', (e) => {
-    ipcRenderer.invoke('settings:set', 'theme', e.target.value);
-  });
-  document.getElementById('setting-language')?.addEventListener('change', (e) => {
-    ipcRenderer.invoke('settings:set', 'language', e.target.value);
-  });
-  document.getElementById('btn-change-path')?.addEventListener('click', async () => {
-    const dir = await ipcRenderer.invoke('dialog:createProject');
-    if (dir) {
-      await ipcRenderer.invoke('settings:set', 'downloadPath', dir);
-      document.getElementById('setting-downloadPath').textContent = dir;
-    }
-  });
-  document.getElementById('btn-check-update-manual')?.addEventListener('click', () => {
-    ipcRenderer.send('update:check');
-    showToast('Проверка обновлений...', 'info');
-  });
-}
-
-// === Auto Update ===
-function initUpdateListeners() {
-  ipcRenderer.on('update:checking', () => {
-    showToast('Проверка обновлений...', 'info');
-  });
-
-  ipcRenderer.on('update:available', (event, info) => {
-    document.getElementById('update-version').textContent = info.version;
-    document.getElementById('modal-update').classList.remove('hidden');
-    document.getElementById('update-indicator').classList.remove('hidden');
-  });
-
-  ipcRenderer.on('update:not-available', () => {
-    showToast('У вас последняя версия!', 'success');
-  });
-
-  ipcRenderer.on('update:progress', (event, data) => {
-    document.getElementById('update-progress-fill').style.width = data.percent + '%';
-    document.getElementById('update-progress-text').textContent =
-      `${data.percent}% — ${data.speed} — ${data.downloaded} / ${data.total}`;
-  });
-
-  ipcRenderer.on('update:downloaded', (event, info) => {
-    showToast(`Обновление ${info.version} готово! Перезапустите для установки.`, 'success');
-    document.getElementById('update-progress-fill').style.width = '100%';
-    document.getElementById('update-progress-text').textContent = 'Готово! Нажмите "Установить"';
-    document.getElementById('btn-update-now').textContent = 'Установить и перезапустить';
-    document.getElementById('btn-update-now').disabled = false;
-    document.getElementById('btn-update-now').onclick = () => ipcRenderer.send('update:install');
-  });
-
-  ipcRenderer.on('update:error', (event, data) => {
-    showToast(`Ошибка обновления: ${data.message}`, 'error');
-  });
-}
-
-// === Toast Notifications ===
-function showToast(message, type = 'info') {
-  const container = document.getElementById('toast-container');
-  const toast = document.createElement('div');
-  toast.className = `toast ${type}`;
-  const icons = { success: '✅', error: '❌', info: 'ℹ️', warning: '⚠️' };
-  toast.innerHTML = `<span>${icons[type] || ''}</span><span>${message}</span>`;
-  container.appendChild(toast);
-
-  setTimeout(() => {
-    toast.style.opacity = '0';
-    toast.style.transform = 'translateX(100%)';
-    setTimeout(() => toast.remove(), 300);
-  }, 4000);
-}
-
-// Menu from IPC
-ipcRenderer.on('menu:newProject', showNewProjectModal);
-ipcRenderer.on('menu:settings', () => switchPage('settings'));
-ipcRenderer.on('menu:about', () => {
-  showToast(`Dviglo Hub v${document.getElementById('app-version').textContent}`, 'info');
-});
-
-// === Start ===
 document.addEventListener('DOMContentLoaded', init);
