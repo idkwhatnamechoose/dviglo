@@ -1,0 +1,80 @@
+{
+  "name": "Main Scene",
+  "entities": [
+    {
+      "name": "Main Camera",
+      "position": [0, 5, 12],
+      "components": [
+        { "type": "Camera", "isMain": true, "fov": 60, "near": 0.1, "far": 500 }
+      ]
+    },
+    {
+      "name": "Directional Light",
+      "position": [5, 15, 5],
+      "components": [
+        { "type": "Light", "lightType": "directional", "intensity": 1.0, "castShadows": true }
+      ]
+    },
+    {
+      "name": "Ground",
+      "position": [0, -0.5, 0],
+      "scale": [30, 1, 30],
+      "tags": ["ground"],
+      "components": [
+        { "type": "MeshRenderer", "mesh": "cube" },
+        { "type": "Collider", "shape": "box", "size": [30, 1, 30] }
+      ]
+    },
+    {
+      "name": "Player",
+      "position": [0, 1, 0],
+      "tags": ["player"],
+      "components": [
+        { "type": "MeshRenderer", "mesh": "cube" },
+        { "type": "Rigidbody", "mass": 1, "useGravity": true },
+        { "type": "Collider", "shape": "box" },
+        { "type": "ScriptComponent", "script": "src/main.ds" }
+      ]
+    },
+    {
+      "name": "Enemy",
+      "position": [5, 1, -3],
+      "tags": ["enemy"],
+      "components": [
+        { "type": "MeshRenderer", "mesh": "sphere" },
+        { "type": "Collider", "shape": "sphere", "radius": 0.5 },
+        { "type": "ScriptComponent", "script": "src/main.ds" }
+      ]
+    },
+    {
+      "name": "Coin_1",
+      "position": [3, 1.5, 2],
+      "tags": ["coin"],
+      "components": [
+        { "type": "MeshRenderer", "mesh": "sphere" },
+        { "type": "Collider", "shape": "sphere", "radius": 0.3, "isTrigger": true },
+        { "type": "ScriptComponent", "script": "src/main.ds" }
+      ]
+    },
+    {
+      "name": "Coin_2",
+      "position": [-4, 1.5, -2],
+      "tags": ["coin"],
+      "components": [
+        { "type": "MeshRenderer", "mesh": "sphere" },
+        { "type": "Collider", "shape": "sphere", "radius": 0.3, "isTrigger": true },
+        { "type": "ScriptComponent", "script": "src/main.ds" }
+      ]
+    },
+    {
+      "name": "MovingPlatform",
+      "position": [0, 3, -8],
+      "tags": ["ground"],
+      "components": [
+        { "type": "MeshRenderer", "mesh": "cube" },
+        { "type": "Collider", "shape": "box", "size": [3, 0.5, 3] },
+        { "type": "ScriptComponent", "script": "src/main.ds" }
+      ]
+    }
+  ]
+}

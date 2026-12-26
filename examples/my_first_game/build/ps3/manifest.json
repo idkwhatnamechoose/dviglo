@@ -1,0 +1,20 @@
+{
+  "engine": "Dviglo",
+  "engineVersion": "0.1.0",
+  "game": "my-first-game",
+  "gameVersion": "0.1.0",
+  "platform": "PlayStation 3",
+  "platformTarget": "ps3",
+  "format": "self",
+  "architecture": "PPU (Cell)",
+  "renderer": "RSX/GCM",
+  "runtime": "ps3",
+  "buildDate": "2026-12-26T18:37:27.051Z",
+  "stats": {
+    "scripts": 9,
+    "textures": 0,
+    "audio": 0,
+    "models": 0,
+    "totalSize": 1864
+  }
+}

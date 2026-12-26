@@ -1,0 +1,20 @@
+{
+  "engine": "Dviglo",
+  "engineVersion": "0.1.0",
+  "game": "my-first-game",
+  "gameVersion": "0.1.0",
+  "platform": "Xbox Series X|S",
+  "platformTarget": "xbox_series",
+  "format": "xvc",
+  "architecture": "x64 (Zen 2)",
+  "renderer": "DirectX 12",
+  "runtime": "xbox_series",
+  "buildDate": "2026-12-26T18:37:27.070Z",
+  "stats": {
+    "scripts": 11,
+    "textures": 0,
+    "audio": 0,
+    "models": 0,
+    "totalSize": 2346
+  }
+}

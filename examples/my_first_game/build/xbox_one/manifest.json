@@ -1,0 +1,20 @@
+{
+  "engine": "Dviglo",
+  "engineVersion": "0.1.0",
+  "game": "my-first-game",
+  "gameVersion": "0.1.0",
+  "platform": "Xbox One",
+  "platformTarget": "xbox_one",
+  "format": "appx",
+  "architecture": "x64 (Jaguar)",
+  "renderer": "DirectX 12",
+  "runtime": "xbox_one",
+  "buildDate": "2026-12-26T18:37:27.075Z",
+  "stats": {
+    "scripts": 12,
+    "textures": 0,
+    "audio": 0,
+    "models": 0,
+    "totalSize": 2591
+  }
+}

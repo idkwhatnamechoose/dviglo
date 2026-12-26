@@ -1,0 +1,20 @@
+{
+  "engine": "Dviglo",
+  "engineVersion": "0.1.0",
+  "game": "my-first-game",
+  "gameVersion": "0.1.0",
+  "platform": "PlayStation Vita",
+  "platformTarget": "psvita",
+  "format": "vpk",
+  "architecture": "ARM (Cortex-A9)",
+  "renderer": "GXM",
+  "runtime": "psvita",
+  "buildDate": "2026-12-26T18:37:27.062Z",
+  "stats": {
+    "scripts": 10,
+    "textures": 0,
+    "audio": 0,
+    "models": 0,
+    "totalSize": 2103
+  }
+}
