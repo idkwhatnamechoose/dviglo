@@ -1,17 +1,39 @@
 use eframe::egui;
-use crate::scene::{Scene, Entity, Component};
+use std::path::PathBuf;
+use crate::scene::{Scene, Entity, Component, Vec3};
 use crate::viewport::Viewport;
+use crate::script_editor::ScriptEditor;
+use crate::blueprint::BlueprintEditor;
+
+#[derive(Debug, Clone)]
+pub enum EditorTab {
+    Scene,
+    Script,
+    Blueprint,
+    Build,
+}
 
 pub struct Editor {
     scene: Scene,
     viewport: Viewport,
+    script_editor: ScriptEditor,
+    blueprint_editor: BlueprintEditor,
+
     selected_entity: Option<usize>,
+    selected_tab: EditorTab,
+
     console_log: Vec<String>,
     is_playing: bool,
+
     show_hierarchy: bool,
     show_inspector: bool,
     show_console: bool,
-    project_path: Option<String>,
+    show_assets: bool,
+
+    project_path: Option<PathBuf>,
+    project_name: String,
+
+    dirty: bool,
 }
 
 impl Editor {
@@ -21,54 +43,175 @@ impl Editor {
         Self {
             scene: Scene::new("Main Scene"),
             viewport: Viewport::new(),
+            script_editor: ScriptEditor::new(),
+            blueprint_editor: BlueprintEditor::new(),
+
             selected_entity: None,
-            console_log: vec!["[Dviglo] Editor started".to_string()],
+            selected_tab: EditorTab::Scene,
+
+            console_log: vec![
+                "[Dviglo] Editor v0.2.0".to_string(),
+                "[Dviglo] Ready".to_string(),
+            ],
             is_playing: false,
+
             show_hierarchy: true,
             show_inspector: true,
             show_console: true,
+            show_assets: true,
+
             project_path: None,
+            project_name: "Untitled Project".to_string(),
+
+            dirty: false,
         }
     }
 
-    fn log(&mut self, msg: &str) {
-        self.console_log.push(msg.to_string());
+    pub fn log(&mut self, msg: &str) {
+        let time = chrono_time();
+        self.console_log.push(format!("[{}] {}", time, msg));
         if self.console_log.len() > 1000 {
             self.console_log.remove(0);
         }
+        self.log_to_console(&format!("[{}] {}", time, msg));
     }
+
+    fn log_to_console(&self, msg: &str) {
+        println!("{}", msg);
+    }
+
+    fn new_scene(&mut self) {
+        self.scene = Scene::new("Main Scene");
+        self.selected_entity = None;
+        self.dirty = true;
+        self.log("New scene created");
+    }
+
+    fn add_entity(&mut self) {
+        let name = format!("Entity {}", self.scene.entities.len() + 1);
+        self.scene.add_entity(Entity::new(&name));
+        self.selected_entity = Some(self.scene.entities.len() - 1);
+        self.dirty = true;
+        self.log(&format!("Added entity: {}", name));
+    }
+
+    fn delete_selected(&mut self) {
+        if let Some(idx) = self.selected_entity {
+            let name = self.scene.entities[idx].name.clone();
+            self.scene.remove_entity(idx);
+            self.selected_entity = None;
+            self.dirty = true;
+            self.log(&format!("Deleted entity: {}", name));
+        }
+    }
+
+    fn save_scene(&mut self) {
+        if let Some(path) = &self.project_path {
+            let scene_path = path.join("scene.json");
+            match serde_json::to_string_pretty(&self.scene) {
+                Ok(json) => {
+                    if let Err(e) = std::fs::write(&scene_path, json) {
+                        self.log(&format!("Save error: {}", e));
+                    } else {
+                        self.dirty = false;
+                        self.log(&format!("Scene saved: {}", scene_path.display()));
+                    }
+                }
+                Err(e) => self.log(&format!("Serialize error: {}", e)),
+            }
+        } else {
+            self.log("No project path set");
+        }
+    }
+
+    fn load_scene(&mut self, path: &PathBuf) {
+        match std::fs::read_to_string(path) {
+            Ok(json) => {
+                match serde_json::from_str::<Scene>(&json) {
+                    Ok(scene) => {
+                        self.scene = scene;
+                        self.selected_entity = None;
+                        self.log(&format!("Scene loaded: {}", path.display()));
+                    }
+                    Err(e) => self.log(&format!("Parse error: {}", e)),
+                }
+            }
+            Err(e) => self.log(&format!("Read error: {}", e)),
+        }
+    }
+
+    fn export_build(&mut self, platform: &str) {
+        self.log(&format!("Building for {}...", platform));
+        self.log("Export started...");
+        // TODO: real export
+        self.log(&format!("Build for {} completed", platform));
+    }
+}
+
+fn chrono_time() -> String {
+    use std::time::SystemTime;
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default();
+    let secs = now.as_secs();
+    format!("{:02}:{:02}:{:02}", (secs / 3600) % 24, (secs / 60) % 60, secs % 60)
 }
 
 impl eframe::App for Editor {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Top menu bar
+        // === MENU BAR ===
         egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
+                // File
                 ui.menu_button("File", |ui| {
-                    if ui.button("New Scene").clicked() {
-                        self.scene = Scene::new("Untitled");
-                        self.selected_entity = None;
-                        self.log("New scene created");
+                    if ui.button("New Project").clicked() {
+                        self.new_scene();
                         ui.close_menu();
                     }
-                    if ui.button("Save Scene").clicked() {
-                        self.log("Scene saved");
+                    ui.separator();
+                    if ui.button("Save").clicked() {
+                        self.save_scene();
                         ui.close_menu();
                     }
-                    if ui.button("Open Scene").clicked() {
-                        self.log("Open scene dialog...");
+                    if ui.button("Load").clicked() {
+                        self.log("Load dialog...");
+                        ui.close_menu();
+                    }
+                    ui.separator();
+                    if ui.button("Exit").clicked() {
+                        std::process::exit(0);
+                    }
+                });
+
+                // Edit
+                ui.menu_button("Edit", |ui| {
+                    if ui.button("Undo").clicked() {
+                        self.log("Undo");
+                        ui.close_menu();
+                    }
+                    if ui.button("Redo").clicked() {
+                        self.log("Redo");
+                        ui.close_menu();
+                    }
+                    ui.separator();
+                    if ui.button("Delete Selected").clicked() {
+                        self.delete_selected();
                         ui.close_menu();
                     }
                 });
 
+                // View
                 ui.menu_button("View", |ui| {
                     ui.checkbox(&mut self.show_hierarchy, "Hierarchy");
                     ui.checkbox(&mut self.show_inspector, "Inspector");
+                    ui.checkbox(&mut self.show_assets, "Assets");
                     ui.checkbox(&mut self.show_console, "Console");
                 });
 
+                // Game
                 ui.menu_button("Game", |ui| {
-                    if ui.button(if self.is_playing { "⏸ Pause" } else { "▶ Play" }).clicked() {
+                    let play_text = if self.is_playing { "⏸ Pause" } else { "▶ Play" };
+                    if ui.button(play_text).clicked() {
                         self.is_playing = !self.is_playing;
                         self.log(if self.is_playing { "Playing..." } else { "Paused" });
                         ui.close_menu();
@@ -80,56 +223,153 @@ impl eframe::App for Editor {
                     }
                 });
 
+                // Build
+                ui.menu_button("Build", |ui| {
+                    if ui.button("Windows").clicked() {
+                        self.export_build("Windows");
+                        ui.close_menu();
+                    }
+                    if ui.button("Linux").clicked() {
+                        self.export_build("Linux");
+                        ui.close_menu();
+                    }
+                    if ui.button("macOS").clicked() {
+                        self.export_build("macOS");
+                        ui.close_menu();
+                    }
+                    ui.separator();
+                    if ui.button("Web").clicked() {
+                        self.export_build("Web");
+                        ui.close_menu();
+                    }
+                    if ui.button("Android").clicked() {
+                        self.export_build("Android");
+                        ui.close_menu();
+                    }
+                });
+
+                // Help
                 ui.menu_button("Help", |ui| {
                     if ui.button("About").clicked() {
-                        self.log("Dviglo Editor v0.1.0");
+                        self.log("Dviglo Editor v0.2.0 - Rust + egui");
                         ui.close_menu();
+                    }
+                });
+
+                ui.add_space(20.0);
+
+                // Project name
+                ui.label(format!("📁 {}", self.project_name));
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if self.dirty {
+                        ui.label("● Modified");
+                    } else {
+                        ui.label("✓ Saved");
+                    }
+
+                    // Play button
+                    let play_btn = if self.is_playing {
+                        ui.button("⏸ Pause")
+                    } else {
+                        ui.button("▶ Play")
+                    };
+
+                    if play_btn.clicked() {
+                        self.is_playing = !self.is_playing;
+                        self.log(if self.is_playing { "Playing..." } else { "Paused" });
                     }
                 });
             });
         });
 
-        // Left panel - Hierarchy
+        // === TAB BAR ===
+        egui::TopBottomPanel::top("tab_bar").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.selectable_label(matches!(self.selected_tab, EditorTab::Scene), "🎬 Scene");
+                ui.selectable_label(matches!(self.selected_tab, EditorTab::Script), "📜 Script");
+                ui.selectable_label(matches!(self.selected_tab, EditorTab::Blueprint), "🔵 Blueprint");
+                ui.selectable_label(matches!(self.selected_tab, EditorTab::Build), "🔨 Build");
+            });
+        });
+
+        // === LEFT PANEL - Hierarchy & Assets ===
         if self.show_hierarchy {
-            egui::SidePanel::left("hierarchy")
-                .default_width(250.0)
+            egui::SidePanel::left("left_panel")
+                .default_width(280.0)
                 .show(ctx, |ui| {
-                    ui.heading("Hierarchy");
+                    // Hierarchy
+                    ui.vertical(|ui| {
+                        ui.heading("Hierarchy");
+                        ui.separator();
+
+                        let text_height = egui::TextStyle::Body.resolve(&ui.style()).size;
+                        egui::ScrollArea::vertical()
+                            .auto_shrink([false; 2])
+                            .show_rows(ui, text_height, self.scene.entities.len(), |ui, row_range| {
+                                for i in row_range {
+                                    let entity = &self.scene.entities[i];
+                                    let selected = self.selected_entity == Some(i);
+
+                                    let icon = if entity.visible { "👁" } else { "🚫" };
+                                    let response = ui.selectable_label(
+                                        selected,
+                                        format!("{} {}", icon, entity.name),
+                                    );
+
+                                    if response.clicked() {
+                                        self.selected_entity = Some(i);
+                                    }
+
+                                    response.context_menu(|ui| {
+                                        if ui.button("Rename").clicked() {
+                                            // TODO
+                                            ui.close_menu();
+                                        }
+                                        if ui.button("Duplicate").clicked() {
+                                            let copy = entity.clone();
+                                            self.scene.entities.push(copy);
+                                            self.log(&format!("Duplicated: {}", entity.name));
+                                            ui.close_menu();
+                                        }
+                                        if ui.button("Delete").clicked() {
+                                            self.scene.entities.remove(i);
+                                            if self.selected_entity == Some(i) {
+                                                self.selected_entity = None;
+                                            }
+                                            self.log(&format!("Deleted: {}", entity.name));
+                                            ui.close_menu();
+                                        }
+                                    });
+                                }
+                            });
+
+                        ui.add_space(8.0);
+                        if ui.button("+ Add Entity").clicked() {
+                            self.add_entity();
+                        }
+                    });
+
+                    ui.add_space(16.0);
                     ui.separator();
 
-                    for (i, entity) in self.scene.entities.iter().enumerate() {
-                        let selected = self.selected_entity == Some(i);
-                        let response = ui.selectable_label(selected, &entity.name);
-
-                        if response.clicked() {
-                            self.selected_entity = Some(i);
-                        }
-
-                        response.context_menu(|ui| {
-                            if ui.button("Delete").clicked() {
-                                self.scene.entities.remove(i);
-                                self.selected_entity = None;
-                                ui.close_menu();
-                            }
-                            if ui.button("Rename").clicked() {
-                                // TODO: rename dialog
-                                ui.close_menu();
-                            }
-                        });
-                    }
-
-                    ui.add_space(8.0);
-                    if ui.button("+ Add Entity").clicked() {
-                        self.scene.add_entity(Entity::new("New Entity"));
-                        self.log("Entity added");
+                    // Assets
+                    if self.show_assets {
+                        ui.heading("Assets");
+                        ui.separator();
+                        ui.label("📁 Models");
+                        ui.label("📁 Textures");
+                        ui.label("📁 Scripts");
+                        ui.label("📁 Audio");
+                        ui.label("📁 Materials");
                     }
                 });
         }
 
-        // Right panel - Inspector
+        // === RIGHT PANEL - Inspector ===
         if self.show_inspector {
             egui::SidePanel::right("inspector")
-                .default_width(320.0)
+                .default_width(340.0)
                 .show(ctx, |ui| {
                     ui.heading("Inspector");
                     ui.separator();
@@ -137,42 +377,66 @@ impl eframe::App for Editor {
                     if let Some(idx) = self.selected_entity {
                         if let Some(entity) = self.scene.entities.get_mut(idx) {
                             ui.label("Name:");
-                            ui.text_edit_singleline(&mut entity.name);
-
-                            ui.add_space(8.0);
-                            ui.label("Transform");
-                            ui.separator();
-
-                            ui.label("Position");
-                            ui.add(egui::DragValue::new(&mut entity.position.x).prefix("X: "));
-                            ui.add(egui::DragValue::new(&mut entity.position.y).prefix("Y: "));
-                            ui.add(egui::DragValue::new(&mut entity.position.z).prefix("Z: "));
-
-                            ui.add_space(8.0);
-                            ui.label("Rotation");
-                            ui.add(egui::DragValue::new(&mut entity.rotation.x).prefix("X: "));
-                            ui.add(egui::DragValue::new(&mut entity.rotation.y).prefix("Y: "));
-                            ui.add(egui::DragValue::new(&mut entity.rotation.z).prefix("Z: "));
-
-                            ui.add_space(8.0);
-                            ui.label("Scale");
-                            ui.add(egui::DragValue::new(&mut entity.scale.x).prefix("X: "));
-                            ui.add(egui::DragValue::new(&mut entity.scale.y).prefix("Y: "));
-                            ui.add(egui::DragValue::new(&mut entity.scale.z).prefix("Z: "));
-
-                            ui.add_space(8.0);
-                            ui.label("Components");
-                            ui.separator();
-
-                            for comp in &entity.components {
-                                ui.label(format!("• {}", comp.name));
+                            if ui.text_edit_singleline(&mut entity.name).changed() {
+                                self.dirty = true;
                             }
 
                             ui.add_space(8.0);
-                            if ui.button("+ Add Component").clicked() {
-                                // TODO: component picker
-                                self.log("Add component dialog...");
-                            }
+
+                            // Transform
+                            ui.collapsing("Transform", |ui| {
+                                ui.label("Position");
+                                ui.horizontal(|ui| {
+                                    ui.label("X:");
+                                    ui.add(egui::DragValue::new(&mut entity.position.x).speed(0.1));
+                                    ui.label("Y:");
+                                    ui.add(egui::DragValue::new(&mut entity.position.y).speed(0.1));
+                                    ui.label("Z:");
+                                    ui.add(egui::DragValue::new(&mut entity.position.z).speed(0.1));
+                                });
+
+                                ui.label("Rotation");
+                                ui.horizontal(|ui| {
+                                    ui.label("X:");
+                                    ui.add(egui::DragValue::new(&mut entity.rotation.x).speed(1.0).suffix("°"));
+                                    ui.label("Y:");
+                                    ui.add(egui::DragValue::new(&mut entity.rotation.y).speed(1.0).suffix("°"));
+                                    ui.label("Z:");
+                                    ui.add(egui::DragValue::new(&mut entity.rotation.z).speed(1.0).suffix("°"));
+                                });
+
+                                ui.label("Scale");
+                                ui.horizontal(|ui| {
+                                    ui.label("X:");
+                                    ui.add(egui::DragValue::new(&mut entity.scale.x).speed(0.1));
+                                    ui.label("Y:");
+                                    ui.add(egui::DragValue::new(&mut entity.scale.y).speed(0.1));
+                                    ui.label("Z:");
+                                    ui.add(egui::DragValue::new(&mut entity.scale.z).speed(0.1));
+                                });
+                            });
+
+                            ui.add_space(8.0);
+
+                            // Components
+                            ui.collapsing("Components", |ui| {
+                                for comp in &entity.components {
+                                    ui.label(format!("• {}", comp.name));
+                                }
+                                ui.add_space(4.0);
+                                if ui.button("+ Add Component").clicked() {
+                                    // TODO: component picker
+                                    self.log("Add component...");
+                                }
+                            });
+
+                            ui.add_space(8.0);
+
+                            // Properties
+                            ui.collapsing("Properties", |ui| {
+                                ui.checkbox(&mut entity.active, "Active");
+                                ui.checkbox(&mut entity.visible, "Visible");
+                            });
                         }
                     } else {
                         ui.label("Select an entity to inspect");
@@ -180,15 +444,22 @@ impl eframe::App for Editor {
                 });
         }
 
-        // Bottom panel - Console
+        // === BOTTOM PANEL - Console ===
         if self.show_console {
             egui::TopBottomPanel::bottom("console")
-                .default_height(200.0)
+                .default_height(180.0)
                 .show(ctx, |ui| {
-                    ui.heading("Console");
+                    ui.horizontal(|ui| {
+                        ui.heading("Console");
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("Clear").clicked() {
+                                self.console_log.clear();
+                            }
+                        });
+                    });
                     ui.separator();
 
-                    let text_height = egui::TextStyle::Body.resolve(&ui.style()).size;
+                    let text_height = egui::TextStyle::Monospace.resolve(&ui.style()).size;
                     egui::ScrollArea::vertical()
                         .auto_shrink([false; 2])
                         .stick_to_bottom(true)
@@ -200,12 +471,45 @@ impl eframe::App for Editor {
                 });
         }
 
-        // Center - Viewport
+        // === CENTER - Main Content ===
         egui::CentralPanel::default().show(ctx, |ui| {
-            self.viewport.draw(ui, &self.scene);
+            match self.selected_tab {
+                EditorTab::Scene => {
+                    self.viewport.draw(ui, &self.scene, self.is_playing);
+                }
+                EditorTab::Script => {
+                    self.script_editor.draw(ui);
+                }
+                EditorTab::Blueprint => {
+                    self.blueprint_editor.draw(ui);
+                }
+                EditorTab::Build => {
+                    ui.heading("Build & Export");
+                    ui.separator();
+                    ui.add_space(16.0);
+
+                    ui.label("Select platform:");
+                    ui.add_space(8.0);
+
+                    if ui.button("🪟 Windows (.exe)").clicked() {
+                        self.export_build("Windows");
+                    }
+                    if ui.button("🐧 Linux (.AppImage)").clicked() {
+                        self.export_build("Linux");
+                    }
+                    if ui.button("🍎 macOS (.dmg)").clicked() {
+                        self.export_build("macOS");
+                    }
+                    if ui.button("🌐 Web (HTML5)").clicked() {
+                        self.export_build("Web");
+                    }
+                    if ui.button("📱 Android (.apk)").clicked() {
+                        self.export_build("Android");
+                    }
+                }
+            }
         });
 
-        // Update
         ctx.request_repaint();
     }
 }

@@ -1,0 +1,146 @@
+name: Build Releases
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  # === HUB ===
+  build-hub-win:
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+    - name: Build Hub Windows
+      run: |
+        cd hub
+        npm install
+        npx electron-builder --win portable --publish never
+    - name: Upload
+      uses: actions/upload-artifact@v4
+      with:
+        name: dviglo-hub-win
+        path: hub/dist/*.exe
+
+  build-hub-linux:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+    - name: Build Hub Linux
+      run: |
+        cd hub
+        npm install
+        npx electron-builder --linux AppImage --publish never
+    - name: Upload
+      uses: actions/upload-artifact@v4
+      with:
+        name: dviglo-hub-linux
+        path: hub/dist/*.AppImage
+
+  build-hub-mac:
+    runs-on: macos-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+    - name: Build Hub macOS
+      run: |
+        cd hub
+        npm install
+        npx electron-builder --mac dmg --publish never
+    - name: Upload
+      uses: actions/upload-artifact@v4
+      with:
+        name: dviglo-hub-mac
+        path: hub/dist/*.dmg
+
+  # === EDITOR (Rust) ===
+  build-editor-win:
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@stable
+    - name: Build Editor Windows
+      run: |
+        cd rust-editor
+        cargo build --release
+    - name: Create ZIP
+      run: |
+        cd rust-editor/target/release
+        Compress-Archive -Path dviglo-editor.exe -DestinationPath ../../../dviglo-editor-win.zip
+    - name: Upload
+      uses: actions/upload-artifact@v4
+      with:
+        name: dviglo-editor-win
+        path: dviglo-editor-win.zip
+
+  build-editor-linux:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@stable
+    - name: Install deps
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+    - name: Build Editor Linux
+      run: |
+        cd rust-editor
+        cargo build --release
+    - name: Upload
+      uses: actions/upload-artifact@v4
+      with:
+        name: dviglo-editor-linux
+        path: rust-editor/target/release/dviglo-editor
+
+  build-editor-mac:
+    runs-on: macos-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@stable
+    - name: Build Editor macOS
+      run: |
+        cd rust-editor
+        cargo build --release
+    - name: Upload
+      uses: actions/upload-artifact@v4
+      with:
+        name: dviglo-editor-mac
+        path: rust-editor/target/release/dviglo-editor
+
+  # === RELEASE ===
+  release:
+    needs: [build-hub-win, build-hub-linux, build-hub-mac, build-editor-win, build-editor-linux, build-editor-mac]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+    - name: Download all artifacts
+      uses: actions/download-artifact@v4
+      with:
+        path: artifacts
+    - name: Create Release
+      uses: softprops/action-gh-release@v2
+      with:
+        files: |
+          artifacts/dviglo-hub-win/*.exe
+          artifacts/dviglo-hub-linux/*.AppImage
+          artifacts/dviglo-hub-mac/*.dmg
+          artifacts/dviglo-editor-win/*.zip
+          artifacts/dviglo-editor-linux/dviglo-editor
+          artifacts/dviglo-editor-mac/dviglo-editor
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
