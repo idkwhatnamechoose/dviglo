@@ -1,0 +1,38 @@
+[package]
+name = "dviglo-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Dviglo Game Engine — Core Rust runtime for building 2D/3D games"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+dviglo-macros = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = [
+    "Window", "Document", "Element", "HtmlCanvasElement",
+    "WebGlRenderingContext", "WebGl2RenderingContext",
+    "WebGlProgram", "WebGlShader", "WebGlBuffer", "WebGlUniformLocation",
+    "KeyboardEvent", "MouseEvent", "GamepadEvent", "Gamepad",
+    "AudioContext", "AudioBuffer", "AudioBufferSourceNode", "GainNode",
+    "console", "Performance"
+] }
+js-sys = "0.3"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Native dependencies — would be filled with real bindings
+# winit = "0.29"
+# wgpu = "0.18"
+# gilrs = "0.10"    # gamepad input
+# cpal = "0.15"     # audio
+
+[features]
+default = []
+2d = []
+3d = []
+physics = []
+audio = []
+full = ["2d", "3d", "physics", "audio"]

@@ -9,12 +9,12 @@
   "architecture": "wasm",
   "renderer": "WebGL2",
   "runtime": "web",
-  "buildDate": "2026-12-26T18:37:27.010Z",
+  "buildDate": "2026-12-26T18:48:07.446Z",
   "stats": {
-    "scripts": 4,
+    "scripts": 1,
     "textures": 0,
     "audio": 0,
     "models": 0,
-    "totalSize": 707
+    "totalSize": 0
   }
 }
