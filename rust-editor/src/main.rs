@@ -1,10 +1,10 @@
 use eframe::egui;
-use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 
 mod editor;
 mod scene;
 mod viewport;
+mod script_editor;
+mod blueprint;
 
 use editor::Editor;
 

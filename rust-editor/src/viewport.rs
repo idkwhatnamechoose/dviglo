@@ -14,7 +14,7 @@ impl Viewport {
         }
     }
 
-    pub fn draw(&mut self, ui: &mut egui::Ui, scene: &Scene) {
+    pub fn draw(&mut self, ui: &mut egui::Ui, scene: &Scene, is_playing: bool) {
         let (rect, response) = ui.allocate_exact_size(
             ui.available_size(),
             egui::Sense::click_and_drag(),
