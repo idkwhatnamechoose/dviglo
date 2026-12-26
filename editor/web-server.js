@@ -9,6 +9,7 @@ const path = require('path');
 
 const PORT = 3000;
 const ROOT = path.resolve(__dirname, '..');
+const EDITOR_ROOT = path.resolve(__dirname);
 
 const MIME_TYPES = {
   '.html': 'text/html',
@@ -25,9 +26,15 @@ const MIME_TYPES = {
 
 const server = http.createServer((req, res) => {
   let url = req.url.split('?')[0];
-  if (url === '/') url = '/editor/index.html';
 
-  const filePath = path.join(ROOT, url);
+  // Serve editor at root
+  if (url === '/') url = '/index.html';
+
+  // Try editor directory first, then project root
+  let filePath = path.join(EDITOR_ROOT, url);
+  if (!fs.existsSync(filePath)) {
+    filePath = path.join(ROOT, url);
+  }
 
   // Security: ensure we're serving from the project root
   if (!filePath.startsWith(ROOT)) {
