@@ -1,0 +1,79 @@
+// === Example: Basic 2D Platformer ===
+
+entity Player2D {
+  var speed = 200.0
+  var jumpForce = 400.0
+  var gravity = 800.0
+  var velocityY = 0
+  var isGrounded = false
+  var coins = 0
+
+  on start {
+    print("2D Player ready!")
+    setPosition(100, 300, 0)
+  }
+
+  on update {
+    // Horizontal movement
+    var moveX = 0
+    if input.key("KeyA") { moveX = -1 }
+    if input.key("KeyD") { moveX = 1 }
+    move(moveX * speed, 0, 0)
+
+    // Gravity
+    velocityY -= gravity * time.deltaTime
+    move(0, velocityY * time.deltaTime, 0)
+
+    // Jump
+    if input.key("Space") and isGrounded {
+      velocityY = jumpForce
+      isGrounded = false
+    }
+  }
+
+  on collision(other) {
+    // Landing on ground
+    if other.tags.has("ground") {
+      isGrounded = true
+      velocityY = 0
+    }
+    // Collecting coins
+    if other.tags.has("coin") {
+      coins += 1
+      print("Coins: " + str(coins))
+    }
+  }
+}
+
+entity Platform {
+  var moveSpeed = 50.0
+  var moveRange = 200.0
+  var startPos = 0
+  var time_elapsed = 0
+
+  on start {
+    startPos = getPosition().x
+  }
+
+  on update {
+    time_elapsed += time.deltaTime
+    var offset = Math.sin(time_elapsed) * moveRange
+    setPosition(startPos + offset, getPosition().y, 0)
+  }
+}
+
+entity Coin2D {
+  var bobSpeed = 2.0
+  var time_elapsed = 0
+
+  on update {
+    time_elapsed += time.deltaTime
+    var bobY = Math.sin(time_elapsed * bobSpeed) * 5
+    move(0, bobY, 0)
+  }
+
+  on collision(other) {
+    print("Coin collected!")
+    destroy()
+  }
+}

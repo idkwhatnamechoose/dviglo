@@ -1,0 +1,119 @@
+// === Example: Basic 3D Game ===
+// Player controller with movement, health, and shooting
+
+entity Player {
+  var speed = 5.0
+  var health = 100
+  var maxHealth = 100
+  var jumpForce = 8.0
+  var isGrounded = true
+
+  on start {
+    print("Player spawned! Health: " + str(health))
+    setPosition(0, 1, 0)
+  }
+
+  on update {
+    // Movement
+    var moveX = 0
+    var moveZ = 0
+
+    if input.key("KeyW") { moveZ -= 1 }
+    if input.key("KeyS") { moveZ += 1 }
+    if input.key("KeyA") { moveX -= 1 }
+    if input.key("KeyD") { moveX += 1 }
+
+    move(moveX * speed, 0, moveZ * speed)
+
+    // Jump
+    if input.key("Space") and isGrounded {
+      move(0, jumpForce, 0)
+      isGrounded = false
+    }
+
+    // Rotation (look with mouse)
+    var mouse = input.mousePos()
+    rotate(0, mouse.x * 0.1, 0)
+
+    // Health regen
+    if health < maxHealth {
+      health += 0.1
+    }
+  }
+
+  on collision(other) {
+    health -= 10
+    print("Player hit! Health: " + str(health))
+
+    if health <= 0 {
+      print("Game Over!")
+      // Respawn
+      health = maxHealth
+      setPosition(0, 1, 0)
+    }
+  }
+
+  func takeDamage(amount) {
+    health -= amount
+    if health <= 0 {
+      health = 0
+      print("Player died!")
+    }
+  }
+
+  func heal(amount) {
+    health = Math.min(health + amount, maxHealth)
+  }
+}
+
+// Enemy that follows the player
+entity Enemy {
+  var speed = 2.0
+  var health = 50
+  var detectionRange = 10.0
+
+  on start {
+    print("Enemy spawned at: " + str(getPosition()))
+  }
+
+  on update {
+    // Simple AI: move toward player
+    var playerPos = Vector3.create(0, 0, 0) // Would get actual player pos
+    var myPos = getPosition()
+
+    var dir = Vector3.sub(playerPos, myPos)
+    var dist = Vector3.length(dir)
+
+    if dist < detectionRange and dist > 0.5 {
+      dir = Vector3.normalize(dir)
+      move(dir.x * speed, 0, dir.z * speed)
+    }
+  }
+
+  on collision(other) {
+    health -= 25
+    if health <= 0 {
+      print("Enemy destroyed!")
+      destroy()
+    }
+  }
+}
+
+// Collectible item
+entity Coin {
+  var rotationSpeed = 2.0
+  var value = 10
+
+  on start {
+    print("Coin spawned")
+  }
+
+  on update {
+    rotate(0, rotationSpeed, 0)
+  }
+
+  on collision(other) {
+    print("Coin collected! Value: " + str(value))
+    destroy()
+  }
+}

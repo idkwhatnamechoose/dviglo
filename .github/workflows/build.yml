@@ -1,0 +1,466 @@
+name: Build Dviglo Engine
+
+on:
+  push:
+    branches: [main, 'arena/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Build target (all, web, desktop, console)'
+        required: false
+        default: 'all'
+
+env:
+  ENGINE_VERSION: '0.1.0'
+  NODE_VERSION: '20'
+
+jobs:
+  # === Test & Validate ===
+  test:
+    name: 🧪 Test & Validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Validate DS Scripts
+        run: |
+          node -e "
+          const {Lexer, Parser} = (() => {
+            const fs = require('fs');
+            eval(fs.readFileSync('engine/scripting/ScriptEngine.js', 'utf-8'));
+            return { Lexer, Parser };
+          })();
+          const fs = require('fs');
+          const files = fs.readdirSync('examples', {recursive: true})
+            .filter(f => f.endsWith('.ds'));
+          let errors = 0;
+          for (const f of files) {
+            try {
+              const src = fs.readFileSync('examples/' + f, 'utf-8');
+              const lexer = new Lexer(src);
+              const tokens = lexer.tokenize();
+              const parser = new Parser(tokens);
+              parser.parse();
+              console.log('✓ ' + f);
+            } catch(e) {
+              console.error('✗ ' + f + ': ' + e.message);
+              errors++;
+            }
+          }
+          if (errors > 0) process.exit(1);
+          "
+
+      - name: Validate Engine Modules
+        run: |
+          node -e "
+          const fs = require('fs');
+          const files = [
+            'engine/core/Engine.js',
+            'engine/scene/Scene.js',
+            'engine/scene/Components.js',
+            'engine/renderer/Renderer.js',
+            'engine/scripting/ScriptEngine.js',
+            'engine/scripting/BlueprintEngine.js',
+            'engine/input/Input.js',
+            'engine/physics/Physics.js',
+            'engine/audio/Audio.js',
+            'engine/resources/Resources.js',
+          ];
+          let ok = 0;
+          for (const f of files) {
+            try {
+              new Function(fs.readFileSync(f, 'utf-8'));
+              console.log('✓ ' + f);
+              ok++;
+            } catch(e) {
+              console.error('✗ ' + f + ': ' + e.message);
+            }
+          }
+          console.log(ok + '/' + files.length + ' modules valid');
+          if (ok < files.length) process.exit(1);
+          "
+
+      - name: Validate Editor HTML
+        run: |
+          node -e "
+          const fs = require('fs');
+          const html = fs.readFileSync('editor/index.html', 'utf-8');
+          const required = [
+            'viewport-canvas', 'hierarchy-tree', 'inspector-content',
+            'blueprint-canvas', 'script-code', 'console-output',
+            'btn-play', 'btn-build', 'modal-build'
+          ];
+          const missing = required.filter(id => !html.includes('id=\"' + id + '\"'));
+          if (missing.length) {
+            console.error('Missing elements:', missing);
+            process.exit(1);
+          }
+          console.log('✓ Editor HTML valid — all ' + required.length + ' required elements present');
+          "
+
+  # === Build Web ===
+  build-web:
+    name: 🌐 Build Web (HTML5)
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Build Web
+        run: node build/pipeline/build.js --target web --output ./dist/web
+
+      - name: Upload Web Build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dviglo-web
+          path: dist/web/
+          retention-days: 30
+
+  # === Build Desktop ===
+  build-windows:
+    name: 🪟 Build Windows
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Build Windows
+        run: node build/pipeline/build.js --target windows --output ./dist/windows
+
+      - name: Upload Windows Build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dviglo-windows
+          path: dist/windows/
+          retention-days: 30
+
+  build-linux:
+    name: 🐧 Build Linux
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Build Linux
+        run: node build/pipeline/build.js --target linux --output ./dist/linux
+
+      - name: Upload Linux Build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dviglo-linux
+          path: dist/linux/
+          retention-days: 30
+
+  build-macos:
+    name: 🍎 Build macOS
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Build macOS
+        run: node build/pipeline/build.js --target macos --output ./dist/macos
+
+      - name: Upload macOS Build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dviglo-macos
+          path: dist/macos/
+          retention-days: 30
+
+  # === Build Mobile ===
+  build-android:
+    name: 🤖 Build Android
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Build Android
+        run: node build/pipeline/build.js --target android --output ./dist/android
+
+      - name: Upload Android Build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dviglo-android
+          path: dist/android/
+          retention-days: 30
+
+  build-ios:
+    name: 📱 Build iOS
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Build iOS
+        run: node build/pipeline/build.js --target ios --output ./dist/ios
+
+      - name: Upload iOS Build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dviglo-ios
+          path: dist/ios/
+          retention-days: 30
+
+  # === Build Consoles ===
+  build-ps5:
+    name: 🎮 Build PlayStation 5
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Build PS5
+        run: node build/pipeline/build.js --target ps5 --output ./dist/ps5
+
+      - name: Upload PS5 Build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dviglo-ps5
+          path: dist/ps5/
+          retention-days: 30
+
+  build-ps4:
+    name: 🎮 Build PlayStation 4
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Build PS4
+        run: node build/pipeline/build.js --target ps4 --output ./dist/ps4
+
+      - name: Upload PS4 Build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dviglo-ps4
+          path: dist/ps4/
+          retention-days: 30
+
+  build-ps3:
+    name: 🎮 Build PlayStation 3
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Build PS3
+        run: node build/pipeline/build.js --target ps3 --output ./dist/ps3
+
+      - name: Upload PS3 Build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dviglo-ps3
+          path: dist/ps3/
+          retention-days: 30
+
+  build-psvita:
+    name: 🎮 Build PS Vita
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Build PS Vita
+        run: node build/pipeline/build.js --target psvita --output ./dist/psvita
+
+      - name: Upload PS Vita Build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dviglo-psvita
+          path: dist/psvita/
+          retention-days: 30
+
+  build-xbox-series:
+    name: 🎮 Build Xbox Series X|S
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Build Xbox Series
+        run: node build/pipeline/build.js --target xbox_series --output ./dist/xbox_series
+
+      - name: Upload Xbox Series Build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dviglo-xbox-series
+          path: dist/xbox_series/
+          retention-days: 30
+
+  build-xbox-one:
+    name: 🎮 Build Xbox One
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Build Xbox One
+        run: node build/pipeline/build.js --target xbox_one --output ./dist/xbox_one
+
+      - name: Upload Xbox One Build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dviglo-xbox-one
+          path: dist/xbox_one/
+          retention-days: 30
+
+  build-xbox360:
+    name: 🎮 Build Xbox 360
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Build Xbox 360
+        run: node build/pipeline/build.js --target xbox360 --output ./dist/xbox360
+
+      - name: Upload Xbox 360 Build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dviglo-xbox360
+          path: dist/xbox360/
+          retention-days: 30
+
+  build-switch:
+    name: 🕹️ Build Nintendo Switch
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Build Switch
+        run: node build/pipeline/build.js --target switch --output ./dist/switch
+
+      - name: Upload Switch Build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dviglo-switch
+          path: dist/switch/
+          retention-days: 30
+
+  # === Deploy Web ===
+  deploy-web:
+    name: 🚀 Deploy Web
+    runs-on: ubuntu-latest
+    needs: [build-web]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    steps:
+      - name: Download Web Build
+        uses: actions/download-artifact@v4
+        with:
+          name: dviglo-web
+          path: ./deploy
+
+      - name: Upload to GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./deploy
+
+  # === Release ===
+  release:
+    name: 📦 Release
+    runs-on: ubuntu-latest
+    needs:
+      - build-web
+      - build-windows
+      - build-linux
+      - build-macos
+      - build-android
+      - build-ios
+      - build-ps5
+      - build-ps4
+      - build-ps3
+      - build-psvita
+      - build-xbox-series
+      - build-xbox-one
+      - build-xbox360
+      - build-switch
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download All Builds
+        uses: actions/download-artifact@v4
+        with:
+          path: ./artifacts
+
+      - name: Create Release Archives
+        run: |
+          cd artifacts
+          for dir in */; do
+            name="${dir%/}"
+            zip -r "dviglo-${ENGINE_VERSION}-${name}.zip" "$dir"
+          done
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*.zip
+          generate_release_notes: true
