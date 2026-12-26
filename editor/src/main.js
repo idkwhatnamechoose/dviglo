@@ -14,7 +14,7 @@ function createWindow() {
     height: 900,
     minWidth: 1024,
     minHeight: 600,
-    title: 'Dviglo Engine',
+    title: 'Dviglo Editor',
     backgroundColor: '#1a1a2e',
     webPreferences: {
       nodeIntegration: true,
@@ -24,7 +24,13 @@ function createWindow() {
     icon: path.join(__dirname, '../icons/dviglo.png')
   });
 
-  mainWindow.loadFile(path.join(__dirname, '../index.html'));
+  // Load editor HTML - handle both dev and built modes
+  const indexPath = path.join(__dirname, '../index.html');
+  if (fs.existsSync(indexPath)) {
+    mainWindow.loadFile(indexPath);
+  } else {
+    mainWindow.loadFile(path.join(__dirname, '..', 'index.html'));
+  }
 
   mainWindow.on('closed', () => { mainWindow = null; });
 
