@@ -43,8 +43,9 @@ impl BlueprintEditor {
         };
 
         // Default nodes
+        let id0 = editor.next_id();
         editor.add_node(BlueprintNode {
-            id: editor.next_id(),
+            id: id0,
             name: "On Start".to_string(),
             position: egui::Pos2::new(100.0, 100.0),
             inputs: vec![],
@@ -52,8 +53,9 @@ impl BlueprintEditor {
             node_type: NodeType::Event,
         });
 
+        let id1 = editor.next_id();
         editor.add_node(BlueprintNode {
-            id: editor.next_id(),
+            id: id1,
             name: "Move Forward".to_string(),
             position: egui::Pos2::new(300.0, 100.0),
             inputs: vec!["Exec".to_string(), "Speed".to_string()],
@@ -81,8 +83,9 @@ impl BlueprintEditor {
         // Toolbar
         ui.horizontal(|ui| {
             if ui.button("+ Add Node").clicked() {
+                let new_id = self.next_id();
                 self.add_node(BlueprintNode {
-                    id: self.next_id(),
+                    id: new_id,
                     name: "New Node".to_string(),
                     position: egui::Pos2::new(200.0, 200.0),
                     inputs: vec!["Exec".to_string()],
@@ -148,8 +151,10 @@ impl BlueprintEditor {
                     end,
                 ];
 
-                ui.painter().add(egui::Shape::cubic_bezier(
-                    points,
+                ui.painter().add(egui::epaint::CubicBezierShape::from_points_stroke(
+                    [points[0], points[1], points[2], points[3]],
+                    false,
+                    egui::Color32::TRANSPARENT,
                     egui::Stroke::new(2.0, egui::Color32::from_rgb(100, 200, 255)),
                 ));
             }
@@ -176,6 +181,7 @@ impl BlueprintEditor {
             // Node box
             ui.painter().rect_filled(node_rect, 4.0, color);
             ui.painter().rect_stroke(node_rect, 4.0, egui::Stroke::new(1.0, egui::Color32::from_gray(80)));
+            let _ = i;
 
             // Title
             let title_pos = egui::Pos2::new(node.position.x + 60.0, node.position.y + 15.0);

@@ -22,7 +22,7 @@
 | 🪟 Windows | ✅ | .exe |
 | 🐧 Linux | ✅ | ELF |
 | 🍎 macOS | ✅ | .app |
-| 🌍 Web | ✅ | HTML5/WebGL |
+| 🌍 Web | 🚧 | WASM + WebGL (в разработке) |
 | 🤖 Android | ✅ | .apk |
 | 📱 iOS | ✅ | .ipa |
 | 🎮 PlayStation 5 | 🔧 | .pkg |
@@ -56,30 +56,19 @@
 
 ## 🚀 Быстрый старт
 
-### Установка
+### Редактор (Rust)
 ```bash
-npm install
+cd rust-editor
+cargo run --release
 ```
 
-### Запуск редактора
+### Хаб-лаунчер (Rust)
 ```bash
-npm start
+cd rust-hub
+cargo run --release
 ```
 
-### Сборка для платформы
-```bash
-# Windows
-npm run build:win
-
-# Web
-npm run build:web
-
-# PS5
-npm run build:ps5
-
-# Switch (homebrew)
-npm run build:switch
-```
+Готовые `.exe` / бинарники для Windows, Linux и macOS собирает GitHub Actions (`.github/workflows/release.yml`) при пуше тега `v*`.
 
 ---
 
@@ -157,24 +146,11 @@ entity Player {
 
 ```
 dviglo/
-├── engine/              # Ядро движка
-│   ├── core/           # Engine, Game Loop
-│   ├── renderer/       # 2D/3D рендеринг
-│   ├── scripting/      # DS Script + Blueprint
-│   ├── physics/        # Физика и коллизии
-│   ├── audio/          # Звуковая система
-│   ├── input/          # Клавиатура, мышь, геймпад
-│   ├── scene/          # ECS, компоненты
-│   └── resources/      # Менеджер ресурсов
-├── editor/             # Десктопный редактор
-│   ├── src/            # Electron main process
-│   ├── ui/             # Логика редактора
-│   └── styles/         # CSS стили
-├── build/              # Система сборки
-│   └── pipeline/       # Экспорт на платформы
-├── export/             # Шаблоны экспорта
-├── examples/           # Примеры
-└── docs/               # Документация
+├── rust/               # Ядро движка (dviglo-core, dviglo-macros)
+├── rust-editor/        # Десктопный редактор (Rust + egui)
+├── rust-hub/           # Хаб-лаунчер (Rust + egui)
+├── examples/           # Примеры игр (DS Script)
+└── .github/workflows/  # Сборка релизов
 ```
 
 ---

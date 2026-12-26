@@ -1,4 +1,4 @@
-name: Build Releases
+name: Build Rust Releases
 
 on:
   push:
@@ -7,140 +7,118 @@ on:
   workflow_dispatch:
 
 jobs:
-  # === HUB ===
-  build-hub-win:
+  # === HUB (Rust) ===
+  hub-win:
     runs-on: windows-latest
     steps:
     - uses: actions/checkout@v4
-    - name: Install Node
-      uses: actions/setup-node@v4
-      with:
-        node-version: '20'
-    - name: Build Hub Windows
-      run: |
-        cd hub
-        npm install
-        npx electron-builder --win portable --publish never
-    - name: Upload
-      uses: actions/upload-artifact@v4
+    - uses: dtolnay/rust-toolchain@stable
+    - name: Build Hub
+      working-directory: rust-hub
+      run: cargo build --release
+    - uses: actions/upload-artifact@v4
       with:
         name: dviglo-hub-win
-        path: hub/dist/*.exe
+        path: rust-hub/target/release/dviglo-hub.exe
+        if-no-files-found: error
 
-  build-hub-linux:
+  hub-linux:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
-    - name: Install Node
-      uses: actions/setup-node@v4
-      with:
-        node-version: '20'
-    - name: Build Hub Linux
+    - uses: dtolnay/rust-toolchain@stable
+    - name: Install system deps
       run: |
-        cd hub
-        npm install
-        npx electron-builder --linux AppImage --publish never
-    - name: Upload
-      uses: actions/upload-artifact@v4
+        sudo apt-get update
+        sudo apt-get install -y libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
+    - name: Build Hub
+      working-directory: rust-hub
+      run: cargo build --release
+    - uses: actions/upload-artifact@v4
       with:
         name: dviglo-hub-linux
-        path: hub/dist/*.AppImage
+        path: rust-hub/target/release/dviglo-hub
+        if-no-files-found: error
 
-  build-hub-mac:
+  hub-mac:
     runs-on: macos-latest
     steps:
     - uses: actions/checkout@v4
-    - name: Install Node
-      uses: actions/setup-node@v4
-      with:
-        node-version: '20'
-    - name: Build Hub macOS
-      run: |
-        cd hub
-        npm install
-        npx electron-builder --mac dmg --publish never
-    - name: Upload
-      uses: actions/upload-artifact@v4
+    - uses: dtolnay/rust-toolchain@stable
+    - name: Build Hub
+      working-directory: rust-hub
+      run: cargo build --release
+    - uses: actions/upload-artifact@v4
       with:
         name: dviglo-hub-mac
-        path: hub/dist/*.dmg
+        path: rust-hub/target/release/dviglo-hub
+        if-no-files-found: error
 
   # === EDITOR (Rust) ===
-  build-editor-win:
+  editor-win:
     runs-on: windows-latest
     steps:
     - uses: actions/checkout@v4
-    - name: Install Rust
-      uses: dtolnay/rust-toolchain@stable
-    - name: Build Editor Windows
-      run: |
-        cd rust-editor
-        cargo build --release
-    - name: Create ZIP
-      run: |
-        cd rust-editor/target/release
-        Compress-Archive -Path dviglo-editor.exe -DestinationPath ../../../dviglo-editor-win.zip
-    - name: Upload
-      uses: actions/upload-artifact@v4
+    - uses: dtolnay/rust-toolchain@stable
+    - name: Build Editor
+      working-directory: rust-editor
+      run: cargo build --release
+    - uses: actions/upload-artifact@v4
       with:
         name: dviglo-editor-win
-        path: dviglo-editor-win.zip
+        path: rust-editor/target/release/dviglo-editor.exe
+        if-no-files-found: error
 
-  build-editor-linux:
+  editor-linux:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
-    - name: Install Rust
-      uses: dtolnay/rust-toolchain@stable
-    - name: Install deps
+    - uses: dtolnay/rust-toolchain@stable
+    - name: Install system deps
       run: |
         sudo apt-get update
-        sudo apt-get install -y libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
-    - name: Build Editor Linux
-      run: |
-        cd rust-editor
-        cargo build --release
-    - name: Upload
-      uses: actions/upload-artifact@v4
+        sudo apt-get install -y libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
+    - name: Build Editor
+      working-directory: rust-editor
+      run: cargo build --release
+    - uses: actions/upload-artifact@v4
       with:
         name: dviglo-editor-linux
         path: rust-editor/target/release/dviglo-editor
+        if-no-files-found: error
 
-  build-editor-mac:
+  editor-mac:
     runs-on: macos-latest
     steps:
     - uses: actions/checkout@v4
-    - name: Install Rust
-      uses: dtolnay/rust-toolchain@stable
-    - name: Build Editor macOS
-      run: |
-        cd rust-editor
-        cargo build --release
-    - name: Upload
-      uses: actions/upload-artifact@v4
+    - uses: dtolnay/rust-toolchain@stable
+    - name: Build Editor
+      working-directory: rust-editor
+      run: cargo build --release
+    - uses: actions/upload-artifact@v4
       with:
         name: dviglo-editor-mac
         path: rust-editor/target/release/dviglo-editor
+        if-no-files-found: error
 
   # === RELEASE ===
   release:
-    needs: [build-hub-win, build-hub-linux, build-hub-mac, build-editor-win, build-editor-linux, build-editor-mac]
+    needs: [hub-win, hub-linux, hub-mac, editor-win, editor-linux, editor-mac]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: write
     steps:
-    - name: Download all artifacts
-      uses: actions/download-artifact@v4
+    - uses: actions/download-artifact@v4
       with:
         path: artifacts
-    - name: Create Release
+    - name: Publish release
       uses: softprops/action-gh-release@v2
       with:
         files: |
-          artifacts/dviglo-hub-win/*.exe
-          artifacts/dviglo-hub-linux/*.AppImage
-          artifacts/dviglo-hub-mac/*.dmg
-          artifacts/dviglo-editor-win/*.zip
+          artifacts/dviglo-hub-win/dviglo-hub.exe
+          artifacts/dviglo-hub-linux/dviglo-hub
+          artifacts/dviglo-hub-mac/dviglo-hub
+          artifacts/dviglo-editor-win/dviglo-editor.exe
           artifacts/dviglo-editor-linux/dviglo-editor
           artifacts/dviglo-editor-mac/dviglo-editor
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

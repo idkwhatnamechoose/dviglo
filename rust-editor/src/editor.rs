@@ -1,11 +1,17 @@
 use eframe::egui;
 use std::path::PathBuf;
-use crate::scene::{Scene, Entity, Component, Vec3};
+use crate::scene::{Scene, Entity};
 use crate::viewport::Viewport;
 use crate::script_editor::ScriptEditor;
 use crate::blueprint::BlueprintEditor;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
+enum HierarchyAction {
+    Duplicate,
+    Delete,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum EditorTab {
     Scene,
     Script,
@@ -106,17 +112,16 @@ impl Editor {
     }
 
     fn save_scene(&mut self) {
-        if let Some(path) = &self.project_path {
+        if let Some(path) = self.project_path.clone() {
             let scene_path = path.join("scene.json");
             match serde_json::to_string_pretty(&self.scene) {
-                Ok(json) => {
-                    if let Err(e) = std::fs::write(&scene_path, json) {
-                        self.log(&format!("Save error: {}", e));
-                    } else {
+                Ok(json) => match std::fs::write(&scene_path, json) {
+                    Ok(()) => {
                         self.dirty = false;
                         self.log(&format!("Scene saved: {}", scene_path.display()));
                     }
-                }
+                    Err(e) => self.log(&format!("Save error: {}", e)),
+                },
                 Err(e) => self.log(&format!("Serialize error: {}", e)),
             }
         } else {
@@ -286,10 +291,16 @@ impl eframe::App for Editor {
         // === TAB BAR ===
         egui::TopBottomPanel::top("tab_bar").show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.selectable_label(matches!(self.selected_tab, EditorTab::Scene), "🎬 Scene");
-                ui.selectable_label(matches!(self.selected_tab, EditorTab::Script), "📜 Script");
-                ui.selectable_label(matches!(self.selected_tab, EditorTab::Blueprint), "🔵 Blueprint");
-                ui.selectable_label(matches!(self.selected_tab, EditorTab::Build), "🔨 Build");
+                for (tab, label) in [
+                    (EditorTab::Scene, "🎬 Scene"),
+                    (EditorTab::Script, "📜 Script"),
+                    (EditorTab::Blueprint, "🔵 Blueprint"),
+                    (EditorTab::Build, "🔨 Build"),
+                ] {
+                    if ui.selectable_label(self.selected_tab == tab, label).clicked() {
+                        self.selected_tab = tab;
+                    }
+                }
             });
         });
 
@@ -304,45 +315,57 @@ impl eframe::App for Editor {
                         ui.separator();
 
                         let text_height = egui::TextStyle::Body.resolve(&ui.style()).size;
+                        // Действия из контекстного меню откладываем, чтобы не менять список во время отрисовки
+                        let mut pending: Option<(usize, HierarchyAction)> = None;
+                        let count = self.scene.entities.len();
                         egui::ScrollArea::vertical()
                             .auto_shrink([false; 2])
-                            .show_rows(ui, text_height, self.scene.entities.len(), |ui, row_range| {
+                            .show_rows(ui, text_height, count, |ui, row_range| {
                                 for i in row_range {
-                                    let entity = &self.scene.entities[i];
+                                    let (name, visible) = {
+                                        let e = &self.scene.entities[i];
+                                        (e.name.clone(), e.visible)
+                                    };
                                     let selected = self.selected_entity == Some(i);
-
-                                    let icon = if entity.visible { "👁" } else { "🚫" };
+                                    let icon = if visible { "👁" } else { "🚫" };
                                     let response = ui.selectable_label(
                                         selected,
-                                        format!("{} {}", icon, entity.name),
+                                        format!("{} {}", icon, name),
                                     );
-
                                     if response.clicked() {
                                         self.selected_entity = Some(i);
                                     }
-
                                     response.context_menu(|ui| {
-                                        if ui.button("Rename").clicked() {
-                                            // TODO
-                                            ui.close_menu();
-                                        }
                                         if ui.button("Duplicate").clicked() {
-                                            let copy = entity.clone();
-                                            self.scene.entities.push(copy);
-                                            self.log(&format!("Duplicated: {}", entity.name));
+                                            pending = Some((i, HierarchyAction::Duplicate));
                                             ui.close_menu();
                                         }
                                         if ui.button("Delete").clicked() {
-                                            self.scene.entities.remove(i);
-                                            if self.selected_entity == Some(i) {
-                                                self.selected_entity = None;
-                                            }
-                                            self.log(&format!("Deleted: {}", entity.name));
+                                            pending = Some((i, HierarchyAction::Delete));
                                             ui.close_menu();
                                         }
                                     });
                                 }
                             });
+                        if let Some((i, action)) = pending {
+                            match action {
+                                HierarchyAction::Duplicate => {
+                                    let copy = self.scene.entities[i].clone();
+                                    let name = copy.name.clone();
+                                    self.scene.entities.push(copy);
+                                    self.dirty = true;
+                                    self.log(&format!("Duplicated: {}", name));
+                                }
+                                HierarchyAction::Delete => {
+                                    let name = self.scene.entities.remove(i).name;
+                                    if self.selected_entity == Some(i) {
+                                        self.selected_entity = None;
+                                    }
+                                    self.dirty = true;
+                                    self.log(&format!("Deleted: {}", name));
+                                }
+                            }
+                        }
 
                         ui.add_space(8.0);
                         if ui.button("+ Add Entity").clicked() {
@@ -374,6 +397,7 @@ impl eframe::App for Editor {
                     ui.heading("Inspector");
                     ui.separator();
 
+                    let mut add_component_clicked = false;
                     if let Some(idx) = self.selected_entity {
                         if let Some(entity) = self.scene.entities.get_mut(idx) {
                             ui.label("Name:");
@@ -426,7 +450,7 @@ impl eframe::App for Editor {
                                 ui.add_space(4.0);
                                 if ui.button("+ Add Component").clicked() {
                                     // TODO: component picker
-                                    self.log("Add component...");
+                                    add_component_clicked = true;
                                 }
                             });
 
@@ -440,6 +464,9 @@ impl eframe::App for Editor {
                         }
                     } else {
                         ui.label("Select an entity to inspect");
+                    }
+                    if add_component_clicked {
+                        self.log("Add component...");
                     }
                 });
         }
