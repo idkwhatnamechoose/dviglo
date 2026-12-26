@@ -397,6 +397,7 @@ impl eframe::App for Editor {
                     ui.heading("Inspector");
                     ui.separator();
 
+                    let mut add_component_clicked = false;
                     if let Some(idx) = self.selected_entity {
                         if let Some(entity) = self.scene.entities.get_mut(idx) {
                             ui.label("Name:");
@@ -449,7 +450,7 @@ impl eframe::App for Editor {
                                 ui.add_space(4.0);
                                 if ui.button("+ Add Component").clicked() {
                                     // TODO: component picker
-                                    self.log("Add component...");
+                                    add_component_clicked = true;
                                 }
                             });
 
@@ -463,6 +464,9 @@ impl eframe::App for Editor {
                         }
                     } else {
                         ui.label("Select an entity to inspect");
+                    }
+                    if add_component_clicked {
+                        self.log("Add component...");
                     }
                 });
         }
