@@ -651,6 +651,90 @@ dependencies {
     fs.writeFileSync(path.join(outputDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
   }
 
+  // === Rust Build Support ===
+  generateRustBuild(target, platform, outputDir) {
+    const rustDir = path.join(this.engineRoot, 'rust');
+    const gameData = this._collectGameData();
+
+    // Generate Cargo.toml for the game
+    const cargoToml = `[package]
+name = "${this.project.name.replace(/[^a-z0-9-]/gi, '-').toLowerCase()}"
+version = "${this.project.version}"
+edition = "2021"
+
+[dependencies]
+dviglo-core = { path = "${path.relative(outputDir, path.join(rustDir, 'dviglo-core')).replace(/\\\\/g, '/')}" }
+dviglo-macros = { path = "${path.relative(outputDir, path.join(rustDir, 'dviglo-macros')).replace(/\\\\/g, '/')}" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = ["console", "Window", "Document", "HtmlCanvasElement"] }
+`;
+
+    fs.writeFileSync(path.join(outputDir, 'Cargo.toml'), cargoToml);
+
+    // Generate build.sh for the target
+    const buildScript = this._generateRustBuildScript(target, platform);
+    fs.writeFileSync(path.join(outputDir, 'build.sh'), buildScript);
+    fs.writeFileSync(path.join(outputDir, 'build.bat'), buildScript.replace(/\n/g, '\r\n'));
+
+    return { cargoToml, buildScript };
+  }
+
+  _generateRustBuildScript(target, platform) {
+    const rustTargets = {
+      web: { target: 'wasm32-unknown-unknown', tool: 'wasm-bindgen', output: 'pkg' },
+      windows: { target: 'x86_64-pc-windows-gnu', tool: 'cargo', output: 'target/release' },
+      linux: { target: 'x86_64-unknown-linux-gnu', tool: 'cross', output: 'target/x86_64-unknown-linux-gnu/release' },
+      macos: { target: 'x86_64-apple-darwin', tool: 'cargo', output: 'target/release' },
+      android: { target: 'aarch64-linux-android', tool: 'cross', output: 'target/aarch64-linux-android/release' },
+      ios: { target: 'aarch64-apple-ios', tool: 'cargo', output: 'target/aarch64-apple-ios/release' },
+      switch: { target: 'aarch64-unknown-none', tool: 'cross', output: 'target/aarch64-unknown-none/release' },
+    };
+
+    const cfg = rustTargets[target] || { target: 'x86_64-unknown-linux-gnu', tool: 'cargo', output: 'target/release' };
+
+    return `#!/bin/bash
+# Dviglo Engine — Rust Build Script for ${platform.name}
+# Generated: ${new Date().toISOString()}
+
+set -e
+
+echo "🔥 Dviglo Rust Build — ${platform.name}"
+echo "   Target: ${cfg.target}"
+echo "   Tool: ${cfg.tool}"
+echo ""
+
+# Check prerequisites
+if ! command -v ${cfg.tool} &> /dev/null; then
+    echo "❌ ${cfg.tool} not found. Install it first."
+    ${target === 'web' ? 'echo "   cargo install wasm-bindgen-cli"' : ''}
+    ${['linux', 'android', 'switch'].includes(target) ? 'echo "   cargo install cross"' : ''}
+    exit 1
+fi
+
+# Build
+echo "[1/3] Building Rust code..."
+${cfg.tool === 'cross' ? 'cross' : 'cargo'} build --release --target ${cfg.target}
+
+${target === 'web' ? `
+# WASM binding
+echo "[2/3] Generating WASM bindings..."
+wasm-bindgen target/${cfg.target}/release/*.wasm --out-dir ${cfg.output} --target web
+` : `
+echo "[2/3] Binary ready"
+`}
+
+echo "[3/3] Copying game assets..."
+cp -r assets/ ${cfg.output}/assets/ 2>/dev/null || true
+cp game.json ${cfg.output}/ 2>/dev/null || true
+
+echo ""
+echo "✅ Build complete!"
+echo "   Output: ${cfg.output}/"
+`;
+  }
+
   // === Финализация ===
   finalize(target, platform, outputDir) {
     // Создаём финальный файл билда
