@@ -112,17 +112,16 @@ impl Editor {
     }
 
     fn save_scene(&mut self) {
-        if let Some(path) = &self.project_path {
+        if let Some(path) = self.project_path.clone() {
             let scene_path = path.join("scene.json");
             match serde_json::to_string_pretty(&self.scene) {
-                Ok(json) => {
-                    if let Err(e) = std::fs::write(&scene_path, json) {
-                        self.log(&format!("Save error: {}", e));
-                    } else {
+                Ok(json) => match std::fs::write(&scene_path, json) {
+                    Ok(()) => {
                         self.dirty = false;
                         self.log(&format!("Scene saved: {}", scene_path.display()));
                     }
-                }
+                    Err(e) => self.log(&format!("Save error: {}", e)),
+                },
                 Err(e) => self.log(&format!("Serialize error: {}", e)),
             }
         } else {
