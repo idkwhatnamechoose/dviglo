@@ -1,0 +1,33 @@
+{
+  "name": "dviglo",
+  "version": "0.1.0",
+  "description": "Dviglo Game Engine — 2D/3D cross-platform game engine with visual scripting",
+  "main": "editor/src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "build:win": "node build/pipeline/build.js --target windows",
+    "build:linux": "node build/pipeline/build.js --target linux",
+    "build:macos": "node build/pipeline/build.js --target macos",
+    "build:web": "node build/pipeline/build.js --target web",
+    "build:android": "node build/pipeline/build.js --target android",
+    "build:ios": "node build/pipeline/build.js --target ios",
+    "build:ps5": "node build/pipeline/build.js --target ps5",
+    "build:ps4": "node build/pipeline/build.js --target ps4",
+    "build:ps3": "node build/pipeline/build.js --target ps3",
+    "build:xbox-series": "node build/pipeline/build.js --target xbox_series",
+    "build:xbox-one": "node build/pipeline/build.js --target xbox_one",
+    "build:xbox360": "node build/pipeline/build.js --target xbox360",
+    "build:switch": "node build/pipeline/build.js --target switch",
+    "build:psvita": "node build/pipeline/build.js --target psvita",
+    "test": "node tests/run.js"
+  },
+  "dependencies": {
+    "electron": "^28.0.0",
+    "three": "^0.160.0",
+    "gl-matrix": "^3.4.3"
+  },
+  "devDependencies": {},
+  "keywords": ["game-engine", "3d", "2d", "game", "engine"],
+  "license": "MIT"
+}
