@@ -5,7 +5,7 @@
 //! копирует команды — удобно для тестов и для headless-запуска.
 //! GPU-бэкенд (wgpu) — отдельный крейт, его ещё нет.
 
-use crate::math::{Color, Mat4};
+use crate::math::{Color, Mat4, Vec3};
 use crate::scene::{Entity, Scene};
 
 /// Компонент: сущность рисуется как цветной куб/квад.
@@ -44,6 +44,47 @@ impl Renderer for DrawList {
     }
 }
 
+/// Камера: перспектива. Смотрит вдоль локальной оси -Z своей сущности.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Camera {
+    pub fov_y_degrees: f32,
+    pub near: f32,
+    pub far: f32,
+}
+
+impl Default for Camera {
+    fn default() -> Self {
+        Self { fov_y_degrees: 60.0, near: 0.1, far: 1000.0 }
+    }
+}
+
+/// Первая сущность с компонентом `Camera` (по порядку индексов).
+pub fn active_camera(scene: &Scene) -> Option<(Entity, Camera)> {
+    let e = *scene.entities_with::<Camera>().first()?;
+    Some((e, *scene.get::<Camera>(e)?))
+}
+
+/// Матрица `проекция * вид` для активной камеры.
+/// Если камеры нет — используется камера по умолчанию, смотрящая в начало координат.
+pub fn camera_view_proj(scene: &Scene, aspect: f32) -> Mat4 {
+    let (eye, forward, up, cam) = match active_camera(scene) {
+        Some((e, cam)) => {
+            let w = scene.world_matrix(e);
+            let origin = w.transform_point(Vec3::ZERO);
+            let fwd = w.transform_point(Vec3::new(0.0, 0.0, -1.0)) - origin;
+            let up = w.transform_point(Vec3::new(0.0, 1.0, 0.0)) - origin;
+            (origin, fwd.normalized(), up.normalized(), cam)
+        }
+        None => {
+            let eye = Vec3::new(0.0, 3.0, 10.0);
+            (eye, (Vec3::ZERO - eye).normalized(), Vec3::new(0.0, 1.0, 0.0), Camera::default())
+        }
+    };
+    let view = Mat4::look_at(eye, eye + forward, up);
+    let proj = Mat4::perspective(cam.fov_y_degrees.to_radians(), aspect, cam.near, cam.far);
+    proj * view
+}
+
 /// Собирает команды для всех сущностей с `MeshRenderer` в порядке возрастания индекса.
 pub fn collect_draw_commands(scene: &Scene) -> Vec<DrawCommand> {
     scene
@@ -73,6 +114,27 @@ pub fn render_scene(scene: &Scene, renderer: &mut dyn Renderer) {
 mod tests {
     use super::*;
     use crate::math::Vec3;
+
+    #[test]
+    fn origin_projects_to_screen_center() {
+        let mut s = Scene::new();
+        let cam = s.create_entity();
+        s.add(cam, Camera::default());
+        s.transform_mut(cam).unwrap().position = Vec3::new(0.0, 0.0, 10.0);
+        let vp = camera_view_proj(&s, 16.0 / 9.0);
+        // Точка в начале координат должна оказаться в центре NDC (x = 0, y = 0)
+        // и перед камерой (w > 0).
+        let p = [0.0f32, 0.0, 0.0, 1.0];
+        let mut clip = [0.0f32; 4];
+        for row in 0..4 {
+            for k in 0..4 {
+                clip[row] += vp.m[k * 4 + row] * p[k];
+            }
+        }
+        assert!(clip[3] > 0.0);
+        assert!((clip[0] / clip[3]).abs() < 1e-4);
+        assert!((clip[1] / clip[3]).abs() < 1e-4);
+    }
 
     #[test]
     fn only_entities_with_mesh_are_drawn() {

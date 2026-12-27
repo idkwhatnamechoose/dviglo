@@ -31,8 +31,8 @@ pub mod prelude {
     pub use crate::input::{InputState, Key, MouseButton};
     pub use crate::math::{Color, Mat4, Quat, Vec2, Vec3};
     pub use crate::physics::{find_collisions, BoxCollider, Collision};
-    pub use crate::render::{DrawCommand, DrawList, MeshRenderer, Renderer};
-    pub use crate::scene::{Entity, Scene, Transform};
+    pub use crate::render::{camera_view_proj, Camera, DrawCommand, DrawList, MeshRenderer, Renderer};
+    pub use crate::scene::{Entity, Scene, Tags, Transform};
 }
 
 /// Версия ядра.

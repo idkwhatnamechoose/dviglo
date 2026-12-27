@@ -20,6 +20,25 @@ impl Entity {
     pub fn index(self) -> u32 {
         self.index
     }
+
+    /// Упаковка хэндла в одно число (для скриптов).
+    pub fn to_bits(self) -> u64 {
+        ((self.index as u64) << 32) | self.generation as u64
+    }
+
+    pub fn from_bits(bits: u64) -> Entity {
+        Entity { index: (bits >> 32) as u32, generation: bits as u32 }
+    }
+}
+
+/// Теги сущности, например `"ground"`, `"coin"`, `"enemy"`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Tags(pub Vec<String>);
+
+impl Tags {
+    pub fn has(&self, tag: &str) -> bool {
+        self.0.iter().any(|t| t == tag)
+    }
 }
 
 /// Локальный трансформ сущности относительно родителя (или мира, если родителя нет).

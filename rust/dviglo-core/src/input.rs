@@ -25,6 +25,29 @@ pub enum Key {
     Down,
 }
 
+impl Key {
+    /// Имя клавиши, как его видят скрипты (например, `"KeyW"`, `"Space"`).
+    pub fn from_name(name: &str) -> Option<Key> {
+        Some(match name {
+            "KeyW" => Key::W,
+            "KeyA" => Key::A,
+            "KeyS" => Key::S,
+            "KeyD" => Key::D,
+            "KeyQ" => Key::Q,
+            "KeyE" => Key::E,
+            "Space" => Key::Space,
+            "Enter" => Key::Enter,
+            "Escape" => Key::Escape,
+            "Shift" => Key::Shift,
+            "ArrowLeft" => Key::Left,
+            "ArrowRight" => Key::Right,
+            "ArrowUp" => Key::Up,
+            "ArrowDown" => Key::Down,
+            _ => return None,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MouseButton {
     Left,

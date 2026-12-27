@@ -205,6 +205,33 @@ impl Mat4 {
         )
     }
 
+    /// Перспективная проекция (правосторонняя, глубина NDC 0..1, как в wgpu/WebGPU).
+    pub fn perspective(fov_y_radians: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
+        let f = 1.0 / (fov_y_radians * 0.5).tan();
+        let mut m = [0.0f32; 16];
+        m[0] = f / aspect;
+        m[5] = f;
+        m[10] = far / (near - far);
+        m[11] = -1.0;
+        m[14] = near * far / (near - far);
+        Mat4 { m }
+    }
+
+    /// Матрица вида: камера в `eye` смотрит на `target`, `up` — направление вверх.
+    pub fn look_at(eye: Vec3, target: Vec3, up: Vec3) -> Mat4 {
+        let f = (target - eye).normalized();
+        let s = f.cross(up).normalized();
+        let u = s.cross(f);
+        Mat4 {
+            m: [
+                s.x, u.x, -f.x, 0.0,
+                s.y, u.y, -f.y, 0.0,
+                s.z, u.z, -f.z, 0.0,
+                -s.dot(eye), -u.dot(eye), f.dot(eye), 1.0,
+            ],
+        }
+    }
+
     /// Позиция (перенос) из матрицы.
     pub fn translation(&self) -> Vec3 {
         Vec3::new(self.m[12], self.m[13], self.m[14])
