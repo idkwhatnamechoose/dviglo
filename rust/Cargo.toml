@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "dviglo-core",
+    "dviglo-script",
     "examples/basic_game",
 ]
 # Не собираются в этом workspace:

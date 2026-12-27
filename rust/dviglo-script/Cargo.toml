@@ -1,0 +1,9 @@
+[package]
+name = "dviglo-script"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "DS Script — встроенный язык сценариев Dviglo (лексер, парсер, интерпретатор, мост к ядру)"
+
+[dependencies]
+dviglo-core = { path = "../dviglo-core" }
