@@ -1,84 +1,136 @@
-//! Input system — клавиатура, мышь, геймпад
+//! Состояние ввода: удержание клавиш, нажатия и отпускания за текущий шаг.
+//!
+//! Платформенный код вызывает `press_key` / `release_key` по событиям ОС.
+//! Движок вызывает `end_frame` после каждого шага, сбрасывая `pressed`/`released`.
 
 use std::collections::HashSet;
 
-/// Клавиши
+use crate::math::Vec2;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Key {
-    W, A, S, D, Q, E, R, F,
-    Space, Enter, Escape, Tab,
-    Up, Down, Left, Right,
-    LShift, RShift, LCtrl, RCtrl, LAlt, RAlt,
-    Num0, Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9,
-    F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
+    W,
+    A,
+    S,
+    D,
+    Q,
+    E,
+    Space,
+    Enter,
+    Escape,
+    Shift,
+    Left,
+    Right,
+    Up,
+    Down,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum MouseButton { Left, Right, Middle }
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum GamepadAxis { LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger }
-
-pub struct Input {
-    keys_down: HashSet<Key>,
-    keys_pressed: HashSet<Key>,
-    keys_released: HashSet<Key>,
-    mouse_buttons: HashSet<MouseButton>,
-    mouse_pos: (f32, f32),
-    mouse_delta: (f32, f32),
-    gamepad_axes: [f32; 6],
+pub enum MouseButton {
+    Left,
+    Right,
+    Middle,
 }
 
-impl Input {
+#[derive(Debug, Default)]
+pub struct InputState {
+    down: HashSet<Key>,
+    pressed: HashSet<Key>,
+    released: HashSet<Key>,
+    mouse_down: HashSet<MouseButton>,
+    pub mouse_position: Vec2,
+}
+
+impl InputState {
     pub fn new() -> Self {
-        Self {
-            keys_down: HashSet::new(),
-            keys_pressed: HashSet::new(),
-            keys_released: HashSet::new(),
-            mouse_buttons: HashSet::new(),
-            mouse_pos: (0.0, 0.0),
-            mouse_delta: (0.0, 0.0),
-            gamepad_axes: [0.0; 6],
+        Self::default()
+    }
+
+    pub fn key_down(&self, key: Key) -> bool {
+        self.down.contains(&key)
+    }
+
+    /// Клавиша нажата в этом шаге.
+    pub fn key_pressed(&self, key: Key) -> bool {
+        self.pressed.contains(&key)
+    }
+
+    /// Клавиша отпущена в этом шаге.
+    pub fn key_released(&self, key: Key) -> bool {
+        self.released.contains(&key)
+    }
+
+    pub fn mouse_down(&self, button: MouseButton) -> bool {
+        self.mouse_down.contains(&button)
+    }
+
+    pub fn press_key(&mut self, key: Key) {
+        if self.down.insert(key) {
+            self.pressed.insert(key);
         }
     }
 
-    pub fn key_down(&self, key: Key) -> bool { self.keys_down.contains(&key) }
-    pub fn key_pressed(&self, key: Key) -> bool { self.keys_pressed.contains(&key) }
-    pub fn key_released(&self, key: Key) -> bool { self.keys_released.contains(&key) }
-    pub fn mouse_down(&self, button: MouseButton) -> bool { self.mouse_buttons.contains(&button) }
-    pub fn mouse_position(&self) -> (f32, f32) { self.mouse_pos }
-    pub fn mouse_delta(&self) -> (f32, f32) { self.mouse_delta }
-    pub fn gamepad_axis(&self, axis: GamepadAxis) -> f32 {
-        self.gamepad_axes[axis as usize]
+    pub fn release_key(&mut self, key: Key) {
+        if self.down.remove(&key) {
+            self.released.insert(key);
+        }
     }
 
-    pub fn axis_horizontal(&self) -> f32 {
-        let mut v = 0.0;
-        if self.key_down(Key::A) { v -= 1.0; }
-        if self.key_down(Key::D) { v += 1.0; }
-        v + self.gamepad_axis(GamepadAxis::LeftX)
+    pub fn press_mouse(&mut self, button: MouseButton) {
+        self.mouse_down.insert(button);
     }
 
-    pub fn axis_vertical(&self) -> f32 {
-        let mut v = 0.0;
-        if self.key_down(Key::W) { v -= 1.0; }
-        if self.key_down(Key::S) { v += 1.0; }
-        v + self.gamepad_axis(GamepadAxis::LeftY)
+    pub fn release_mouse(&mut self, button: MouseButton) {
+        self.mouse_down.remove(&button);
     }
 
-    pub(crate) fn update(&mut self) {
-        self.keys_pressed.clear();
-        self.keys_released.clear();
-        self.mouse_delta = (0.0, 0.0);
+    /// Значение оси: +1 если удержана `positive`, -1 если `negative`, иначе 0.
+    pub fn axis(&self, negative: Key, positive: Key) -> f32 {
+        let p = if self.key_down(positive) { 1.0 } else { 0.0 };
+        let n = if self.key_down(negative) { 1.0 } else { 0.0 };
+        p - n
     }
 
-    pub(crate) fn press_key(&mut self, key: Key) {
-        if !self.keys_down.contains(&key) { self.keys_pressed.insert(key); }
-        self.keys_down.insert(key);
+    /// Сбрасывает одноразовые события (нажатия и отпускания).
+    pub fn end_frame(&mut self) {
+        self.pressed.clear();
+        self.released.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn press_is_reported_once_then_cleared() {
+        let mut input = InputState::new();
+        input.press_key(Key::Space);
+        assert!(input.key_pressed(Key::Space));
+        assert!(input.key_down(Key::Space));
+        input.end_frame();
+        assert!(!input.key_pressed(Key::Space));
+        assert!(input.key_down(Key::Space));
     }
 
-    pub(crate) fn release_key(&mut self, key: Key) {
-        self.keys_down.remove(&key);
-        self.keys_released.insert(key);
+    #[test]
+    fn repeated_press_while_held_is_not_a_new_press() {
+        let mut input = InputState::new();
+        input.press_key(Key::W);
+        input.end_frame();
+        input.press_key(Key::W);
+        assert!(!input.key_pressed(Key::W));
+    }
+
+    #[test]
+    fn axis_combines_two_keys() {
+        let mut input = InputState::new();
+        input.press_key(Key::D);
+        assert_eq!(input.axis(Key::A, Key::D), 1.0);
+        input.press_key(Key::A);
+        assert_eq!(input.axis(Key::A, Key::D), 0.0);
+        input.release_key(Key::D);
+        assert_eq!(input.axis(Key::A, Key::D), -1.0);
+        assert!(input.key_released(Key::D));
     }
 }

@@ -1,255 +1,304 @@
-//! Scene / ECS — Entity Component System
+//! Сцена: сущности (entities), трансформы, иерархия родитель→потомки и компоненты.
+//!
+//! Компоненты — это любые `'static` типы. Хранятся по `TypeId`, поэтому
+//! `scene.add(e, Health(100))` и `scene.get::<Health>(e)` работают без регистрации.
 
-use crate::math::{Vec3, Quat, Mat4};
-use std::collections::HashMap;
 use std::any::{Any, TypeId};
+use std::collections::HashMap;
 
-pub type ComponentId = u64;
-pub type EntityId = u64;
+use crate::math::{Mat4, Quat, Vec3};
 
-/// Transform компонента
-#[derive(Debug, Clone)]
+/// Хэндл сущности. Содержит индекс и поколение, поэтому старый хэндл
+/// после уничтожения сущности перестаёт быть валидным.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Entity {
+    index: u32,
+    generation: u32,
+}
+
+impl Entity {
+    pub fn index(self) -> u32 {
+        self.index
+    }
+}
+
+/// Локальный трансформ сущности относительно родителя (или мира, если родителя нет).
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Transform {
     pub position: Vec3,
     pub rotation: Quat,
     pub scale: Vec3,
 }
 
-impl Transform {
-    pub fn new() -> Self {
-        Self { position: Vec3::ZERO, rotation: Quat::identity(), scale: Vec3::ONE }
-    }
-
-    pub fn translate(&mut self, dx: f32, dy: f32, dz: f32) {
-        self.position.x += dx;
-        self.position.y += dy;
-        self.position.z += dz;
-    }
-
-    pub fn rotate_y(&mut self, angle: f32) {
-        self.rotation = Quat::from_axis_angle(Vec3::UP, angle);
-    }
-
-    pub fn world_matrix(&self) -> Mat4 {
-        // Simplified: just translation * scale
-        let t = Mat4::translation(self.position.x, self.position.y, self.position.z);
-        let s = Mat4::scale(self.scale.x, self.scale.y, self.scale.z);
-        t.multiply(&s)
-    }
-}
-
 impl Default for Transform {
-    fn default() -> Self { Self::new() }
-}
-
-/// Трейт для компонентов
-pub trait Component: Any + Send + Sync {
-    fn type_name(&self) -> &'static str { std::any::type_name::<Self>() }
-    fn as_any(&self) -> &dyn Any;
-    fn as_any_mut(&mut self) -> &mut dyn Any;
-
-    /// Вызывается при старте
-    fn on_start(&mut self, _ctx: &mut crate::engine::Context) {}
-    /// Вызывается каждый кадр
-    fn on_update(&mut self, _ctx: &mut crate::engine::Context, _dt: f32) {}
-    /// Вызывается при столкновении
-    fn on_collision(&mut self, _ctx: &mut crate::engine::Context, _other: Entity) {}
-    /// Вызывается при уничтожении
-    fn on_destroy(&mut self, _ctx: &mut crate::engine::Context) {}
-}
-
-/// Entity — игровой объект
-#[derive(Clone)]
-pub struct Entity {
-    pub id: EntityId,
-    pub name: String,
-    pub active: bool,
-    pub visible: bool,
-    pub tags: Vec<String>,
-    pub transform: Transform,
-    pub parent: Option<EntityId>,
-    pub children: Vec<EntityId>,
-    components: HashMap<TypeId, Box<dyn Component>>,
-}
-
-impl Entity {
-    pub fn new(name: &str) -> Self {
-        static mut NEXT_ID: EntityId = 0;
-        unsafe { NEXT_ID += 1; }
+    fn default() -> Self {
         Self {
-            id: unsafe { NEXT_ID },
-            name: name.to_string(),
-            active: true,
-            visible: true,
-            tags: Vec::new(),
-            transform: Transform::new(),
-            parent: None,
-            children: Vec::new(),
-            components: HashMap::new(),
+            position: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+            scale: Vec3::ONE,
         }
     }
-
-    /// Добавить компонент
-    pub fn add_component<T: Component + 'static>(&mut self, component: T) -> &mut Self {
-        self.components.insert(TypeId::of::<T>(), Box::new(component));
-        self
-    }
-
-    /// Получить компонент
-    pub fn get_component<T: Component + 'static>(&self) -> Option<&T> {
-        self.components.get(&TypeId::of::<T>()).and_then(|c| c.as_any().downcast_ref::<T>())
-    }
-
-    /// Получить изменяемый компонент
-    pub fn get_component_mut<T: Component + 'static>(&mut self) -> Option<&mut T> {
-        self.components.get_mut(&TypeId::of::<T>()).and_then(|c| c.as_any_mut().downcast_mut::<T>())
-    }
-
-    /// Проверить наличие компонента
-    pub fn has_component<T: Component + 'static>(&self) -> bool {
-        self.components.contains_key(&TypeId::of::<T>())
-    }
-
-    /// Удалить компонент
-    pub fn remove_component<T: Component + 'static>(&mut self) {
-        self.components.remove(&TypeId::of::<T>());
-    }
-
-    /// Добавить тег
-    pub fn add_tag(&mut self, tag: &str) -> &mut Self {
-        if !self.tags.contains(&tag.to_string()) {
-            self.tags.push(tag.to_string());
-        }
-        self
-    }
-
-    /// Проверить тег
-    pub fn has_tag(&self, tag: &str) -> bool {
-        self.tags.contains(&tag.to_string())
-    }
-
-    /// Установить позицию
-    pub fn set_position(&mut self, x: f32, y: f32, z: f32) {
-        self.transform.position = Vec3::new(x, y, z);
-    }
-
-    /// Переместить
-    pub fn translate(&mut self, dx: f32, dy: f32, dz: f32) {
-        self.transform.translate(dx, dy, dz);
-    }
-
-    /// Получить мировую позицию
-    pub fn world_position(&self) -> Vec3 {
-        self.transform.position
-    }
 }
 
-/// Builder для Entity
-pub struct EntityBuilder {
-    entity: Entity,
-}
-
-impl EntityBuilder {
-    pub fn new(name: &str) -> Self {
-        Self { entity: Entity::new(name) }
-    }
-
-    pub fn position(mut self, x: f32, y: f32, z: f32) -> Self {
-        self.entity.set_position(x, y, z);
-        self
-    }
-
-    pub fn tag(mut self, tag: &str) -> Self {
-        self.entity.add_tag(tag);
-        self
-    }
-
-    pub fn component<T: Component + 'static>(mut self, comp: T) -> Self {
-        self.entity.add_component(comp);
-        self
-    }
-
-    pub fn build(self) -> Entity {
-        self.entity
-    }
-}
-
-/// Scene — коллекция Entity
+#[derive(Default)]
 pub struct Scene {
-    pub name: String,
-    entities: HashMap<EntityId, Entity>,
-    spawn_queue: Vec<Entity>,
-    destroy_queue: Vec<EntityId>,
+    generations: Vec<u32>,
+    alive: Vec<bool>,
+    free: Vec<u32>,
+    transforms: HashMap<Entity, Transform>,
+    parents: HashMap<Entity, Entity>,
+    children: HashMap<Entity, Vec<Entity>>,
+    components: HashMap<TypeId, HashMap<Entity, Box<dyn Any>>>,
 }
 
 impl Scene {
-    pub fn new(name: &str) -> Self {
-        Self {
-            name: name.to_string(),
-            entities: HashMap::new(),
-            spawn_queue: Vec::new(),
-            destroy_queue: Vec::new(),
-        }
+    pub fn new() -> Self {
+        Self::default()
     }
 
-    pub fn spawn(&mut self, entity: Entity) -> EntityId {
-        let id = entity.id;
-        self.entities.insert(id, entity);
-        id
+    /// Создаёт новую сущность с трансформом по умолчанию.
+    pub fn create_entity(&mut self) -> Entity {
+        let index = match self.free.pop() {
+            Some(i) => i,
+            None => {
+                self.generations.push(0);
+                self.alive.push(false);
+                (self.generations.len() - 1) as u32
+            }
+        };
+        let i = index as usize;
+        self.alive[i] = true;
+        let entity = Entity { index, generation: self.generations[i] };
+        self.transforms.insert(entity, Transform::default());
+        entity
     }
 
-    pub fn spawn_queued(&mut self, entity: Entity) -> EntityId {
-        let id = entity.id;
-        self.spawn_queue.push(entity);
-        id
-    }
-
-    pub fn destroy(&mut self, id: EntityId) {
-        self.destroy_queue.push(id);
-    }
-
-    pub fn get(&self, id: EntityId) -> Option<&Entity> {
-        self.entities.get(&id)
-    }
-
-    pub fn get_mut(&mut self, id: EntityId) -> Option<&mut Entity> {
-        self.entities.get_mut(&id)
-    }
-
-    pub fn find_by_name(&self, name: &str) -> Option<&Entity> {
-        self.entities.values().find(|e| e.name == name)
-    }
-
-    pub fn find_by_tag(&self, tag: &str) -> Vec<&Entity> {
-        self.entities.values().filter(|e| e.has_tag(tag)).collect()
-    }
-
-    pub fn all_entities(&self) -> Vec<&Entity> {
-        self.entities.values().collect()
+    pub fn is_alive(&self, e: Entity) -> bool {
+        let i = e.index as usize;
+        i < self.alive.len() && self.alive[i] && self.generations[i] == e.generation
     }
 
     pub fn entity_count(&self) -> usize {
-        self.entities.len()
+        self.alive.iter().filter(|a| **a).count()
     }
 
-    pub fn update(&mut self, ctx: &mut crate::engine::Context, dt: f32) {
-        // Process queued spawns
-        for entity in self.spawn_queue.drain(..) {
-            self.entities.insert(entity.id, entity);
+    /// Уничтожает сущность, её компоненты и всех потомков.
+    pub fn destroy_entity(&mut self, e: Entity) {
+        if !self.is_alive(e) {
+            return;
         }
-
-        // Update all entities
-        let ids: Vec<EntityId> = self.entities.keys().cloned().collect();
-        for id in ids {
-            if let Some(entity) = self.entities.get_mut(&id) {
-                if !entity.active { continue; }
-                // Update components would be called here with ctx
+        let kids = self.children.remove(&e).unwrap_or_default();
+        for kid in kids {
+            self.destroy_entity(kid);
+        }
+        if let Some(parent) = self.parents.remove(&e) {
+            if let Some(list) = self.children.get_mut(&parent) {
+                list.retain(|c| *c != e);
             }
         }
-
-        // Process queued destroys
-        for id in self.destroy_queue.drain(..) {
-            self.entities.remove(&id);
+        for map in self.components.values_mut() {
+            map.remove(&e);
         }
+        self.transforms.remove(&e);
+        let i = e.index as usize;
+        self.alive[i] = false;
+        self.generations[i] = self.generations[i].wrapping_add(1);
+        self.free.push(e.index);
+    }
+
+    /// Добавляет компонент типа `T` (заменяет предыдущий такого же типа).
+    pub fn add<T: 'static>(&mut self, e: Entity, component: T) {
+        if !self.is_alive(e) {
+            return;
+        }
+        let boxed: Box<dyn Any> = Box::new(component);
+        self.components
+            .entry(TypeId::of::<T>())
+            .or_insert_with(HashMap::new)
+            .insert(e, boxed);
+    }
+
+    pub fn get<T: 'static>(&self, e: Entity) -> Option<&T> {
+        let boxed = self.components.get(&TypeId::of::<T>())?.get(&e)?;
+        let any: &dyn Any = &**boxed;
+        any.downcast_ref::<T>()
+    }
+
+    pub fn get_mut<T: 'static>(&mut self, e: Entity) -> Option<&mut T> {
+        let boxed = self.components.get_mut(&TypeId::of::<T>())?.get_mut(&e)?;
+        let any: &mut dyn Any = &mut **boxed;
+        any.downcast_mut::<T>()
+    }
+
+    pub fn has<T: 'static>(&self, e: Entity) -> bool {
+        self.components
+            .get(&TypeId::of::<T>())
+            .map_or(false, |m| m.contains_key(&e))
+    }
+
+    pub fn remove<T: 'static>(&mut self, e: Entity) {
+        if let Some(m) = self.components.get_mut(&TypeId::of::<T>()) {
+            m.remove(&e);
+        }
+    }
+
+    /// Все живые сущности с компонентом `T`, отсортированные по индексу (детерминированный порядок).
+    pub fn entities_with<T: 'static>(&self) -> Vec<Entity> {
+        let mut out: Vec<Entity> = match self.components.get(&TypeId::of::<T>()) {
+            Some(m) => m.keys().copied().filter(|e| self.is_alive(*e)).collect(),
+            None => Vec::new(),
+        };
+        out.sort();
+        out
+    }
+
+    pub fn transform(&self, e: Entity) -> Option<&Transform> {
+        self.transforms.get(&e)
+    }
+
+    pub fn transform_mut(&mut self, e: Entity) -> Option<&mut Transform> {
+        self.transforms.get_mut(&e)
+    }
+
+    /// Задаёт родителя. Возвращает `false`, если это создало бы цикл или сущность мертва.
+    pub fn set_parent(&mut self, child: Entity, parent: Option<Entity>) -> bool {
+        if !self.is_alive(child) {
+            return false;
+        }
+        if let Some(p) = parent {
+            if !self.is_alive(p) || p == child || self.is_ancestor(child, p) {
+                return false;
+            }
+        }
+        if let Some(old) = self.parents.remove(&child) {
+            if let Some(list) = self.children.get_mut(&old) {
+                list.retain(|c| *c != child);
+            }
+        }
+        if let Some(p) = parent {
+            self.parents.insert(child, p);
+            self.children.entry(p).or_insert_with(Vec::new).push(child);
+        }
+        true
+    }
+
+    pub fn parent(&self, e: Entity) -> Option<Entity> {
+        self.parents.get(&e).copied()
+    }
+
+    pub fn children(&self, e: Entity) -> &[Entity] {
+        match self.children.get(&e) {
+            Some(v) => v.as_slice(),
+            None => &[],
+        }
+    }
+
+    /// Проверяет, является ли `ancestor` одним из предков `of`.
+    fn is_ancestor(&self, ancestor: Entity, of: Entity) -> bool {
+        let mut cur = self.parent(of);
+        while let Some(c) = cur {
+            if c == ancestor {
+                return true;
+            }
+            cur = self.parent(c);
+        }
+        false
+    }
+
+    /// Мировая матрица сущности (перемножение локальных матриц по цепочке родителей).
+    pub fn world_matrix(&self, e: Entity) -> Mat4 {
+        let local = match self.transforms.get(&e) {
+            Some(t) => Mat4::from_trs(t.position, t.rotation, t.scale),
+            None => Mat4::IDENTITY,
+        };
+        match self.parent(e) {
+            Some(p) => self.world_matrix(p) * local,
+            None => local,
+        }
+    }
+
+    pub fn world_position(&self, e: Entity) -> Vec3 {
+        self.world_matrix(e).translation()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug, PartialEq)]
+    struct Health(i32);
+
+    #[test]
+    fn add_get_remove_component() {
+        let mut s = Scene::new();
+        let e = s.create_entity();
+        assert!(!s.has::<Health>(e));
+        s.add(e, Health(100));
+        assert_eq!(s.get::<Health>(e), Some(&Health(100)));
+        s.get_mut::<Health>(e).unwrap().0 -= 30;
+        assert_eq!(s.get::<Health>(e), Some(&Health(70)));
+        s.remove::<Health>(e);
+        assert!(s.get::<Health>(e).is_none());
+    }
+
+    #[test]
+    fn stale_handle_is_invalid_after_destroy_and_reuse() {
+        let mut s = Scene::new();
+        let a = s.create_entity();
+        s.add(a, Health(1));
+        s.destroy_entity(a);
+        assert!(!s.is_alive(a));
+        let b = s.create_entity();
+        assert_eq!(a.index(), b.index());
+        assert!(s.is_alive(b));
+        assert!(!s.is_alive(a));
+        assert!(s.get::<Health>(b).is_none());
+    }
+
+    #[test]
+    fn destroying_parent_destroys_children() {
+        let mut s = Scene::new();
+        let p = s.create_entity();
+        let c = s.create_entity();
+        assert!(s.set_parent(c, Some(p)));
+        s.destroy_entity(p);
+        assert!(!s.is_alive(c));
+        assert_eq!(s.entity_count(), 0);
+    }
+
+    #[test]
+    fn set_parent_rejects_cycles() {
+        let mut s = Scene::new();
+        let a = s.create_entity();
+        let b = s.create_entity();
+        assert!(s.set_parent(b, Some(a)));
+        assert!(!s.set_parent(a, Some(b)));
+        assert!(!s.set_parent(a, Some(a)));
+    }
+
+    #[test]
+    fn world_position_composes_parent_transform() {
+        let mut s = Scene::new();
+        let p = s.create_entity();
+        let c = s.create_entity();
+        s.transform_mut(p).unwrap().position = Vec3::new(10.0, 0.0, 0.0);
+        s.transform_mut(c).unwrap().position = Vec3::new(0.0, 5.0, 0.0);
+        s.set_parent(c, Some(p));
+        let w = s.world_position(c);
+        assert!((w.x - 10.0).abs() < 1e-5 && (w.y - 5.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn entities_with_is_sorted_and_skips_dead() {
+        let mut s = Scene::new();
+        let a = s.create_entity();
+        let b = s.create_entity();
+        let c = s.create_entity();
+        s.add(c, Health(1));
+        s.add(a, Health(1));
+        s.add(b, Health(1));
+        s.destroy_entity(b);
+        assert_eq!(s.entities_with::<Health>(), vec![a, c]);
     }
 }

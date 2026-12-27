@@ -1,131 +1,72 @@
-//! Physics — физический движок
+//! Простая физика: пересечения выровненных по осям боксов (AABB) в мировых координатах.
+//!
+//! Пока без вращения и масштаба коллайдера, без реакции на столкновения и без
+//! динамики тел — только обнаружение пересечений. Этого достаточно для триггеров
+//! и простых проверок «попал ли игрок в зону».
 
 use crate::math::Vec3;
-use crate::scene::EntityId;
+use crate::scene::{Entity, Scene};
 
-pub struct PhysicsWorld {
-    pub gravity: Vec3,
-    bodies: Vec<RigidBody>,
-    colliders: Vec<Collider>,
-    collisions: Vec<CollisionEvent>,
+/// Коллайдер-бокс. `half_extents` — половины размеров по осям, в локальных единицах.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BoxCollider {
+    pub half_extents: Vec3,
 }
 
-impl PhysicsWorld {
-    pub fn new() -> Self {
-        Self { gravity: Vec3::new(0.0, -9.81, 0.0), bodies: Vec::new(), colliders: Vec::new(), collisions: Vec::new() }
-    }
+/// Пара сущностей, чьи боксы пересекаются. `a` всегда имеет меньший индекс, чем `b`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Collision {
+    pub a: Entity,
+    pub b: Entity,
+}
 
-    pub fn add_body(&mut self, body: RigidBody) { self.bodies.push(body); }
-    pub fn add_collider(&mut self, col: Collider) { self.colliders.push(col); }
-    pub fn body_count(&self) -> usize { self.bodies.len() }
+/// Пересекаются ли два AABB с центрами `ca`, `cb` и полуразмерами `ha`, `hb`.
+pub fn aabb_overlap(ca: Vec3, ha: Vec3, cb: Vec3, hb: Vec3) -> bool {
+    (ca.x - cb.x).abs() <= ha.x + hb.x
+        && (ca.y - cb.y).abs() <= ha.y + hb.y
+        && (ca.z - cb.z).abs() <= ha.z + hb.z
+}
 
-    pub fn set_gravity(&mut self, x: f32, y: f32, z: f32) { self.gravity = Vec3::new(x, y, z); }
-
-    pub fn fixed_update(&mut self, dt: f32) {
-        self.collisions.clear();
-        for body in &mut self.bodies {
-            if body.is_kinematic { continue; }
-            if body.use_gravity {
-                body.velocity = body.velocity + self.gravity * dt;
-            }
-            body.velocity = body.velocity * (1.0 - body.drag * dt);
-        }
-        // Collision detection
-        self.check_collisions();
-    }
-
-    fn check_collisions(&mut self) {
-        // AABB overlap check between colliders
-        for i in 0..self.colliders.len() {
-            for j in (i+1)..self.colliders.len() {
-                if self.colliders[i].overlaps(&self.colliders[j]) {
-                    self.collisions.push(CollisionEvent {
-                        entity_a: self.colliders[i].entity,
-                        entity_b: self.colliders[j].entity,
-                        is_trigger: self.colliders[i].is_trigger || self.colliders[j].is_trigger,
-                    });
+/// Находит все пары пересекающихся коллайдеров. Сложность O(n²) — для малых сцен.
+pub fn find_collisions(scene: &Scene) -> Vec<Collision> {
+    let entities = scene.entities_with::<BoxCollider>();
+    let mut out = Vec::new();
+    for (i, &a) in entities.iter().enumerate() {
+        for &b in &entities[i + 1..] {
+            if let (Some(ca), Some(cb)) = (scene.get::<BoxCollider>(a), scene.get::<BoxCollider>(b)) {
+                let pa = scene.world_position(a);
+                let pb = scene.world_position(b);
+                if aabb_overlap(pa, ca.half_extents, pb, cb.half_extents) {
+                    out.push(Collision { a, b });
                 }
             }
         }
     }
+    out
+}
 
-    pub fn raycast(&self, origin: Vec3, direction: Vec3, max_dist: f32) -> Option<RaycastHit> {
-        // Simplified raycast
-        for col in &self.colliders {
-            if let Some(hit) = col.ray_intersect(origin, direction, max_dist) {
-                return Some(hit);
-            }
-        }
-        None
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boxes_overlap_and_separate() {
+        let h = Vec3::new(0.5, 0.5, 0.5);
+        assert!(aabb_overlap(Vec3::ZERO, h, Vec3::new(0.9, 0.0, 0.0), h));
+        assert!(!aabb_overlap(Vec3::ZERO, h, Vec3::new(1.5, 0.0, 0.0), h));
     }
 
-    pub fn get_collisions(&self) -> &[CollisionEvent] { &self.collisions }
-}
-
-#[derive(Debug, Clone)]
-pub struct RigidBody {
-    pub entity: EntityId,
-    pub mass: f32,
-    pub velocity: Vec3,
-    pub angular_velocity: Vec3,
-    pub use_gravity: bool,
-    pub is_kinematic: bool,
-    pub drag: f32,
-}
-
-impl RigidBody {
-    pub fn new(entity: EntityId) -> Self {
-        Self { entity, mass: 1.0, velocity: Vec3::ZERO, angular_velocity: Vec3::ZERO, use_gravity: true, is_kinematic: false, drag: 0.0 }
+    #[test]
+    fn find_collisions_uses_world_positions() {
+        let mut s = Scene::new();
+        let a = s.create_entity();
+        let b = s.create_entity();
+        let box1 = BoxCollider { half_extents: Vec3::new(0.5, 0.5, 0.5) };
+        s.add(a, box1);
+        s.add(b, box1);
+        s.transform_mut(b).unwrap().position = Vec3::new(3.0, 0.0, 0.0);
+        assert!(find_collisions(&s).is_empty());
+        s.transform_mut(b).unwrap().position = Vec3::new(0.7, 0.0, 0.0);
+        assert_eq!(find_collisions(&s), vec![Collision { a, b }]);
     }
-
-    pub fn add_force(&mut self, force: Vec3) { self.velocity = self.velocity + force * (1.0 / self.mass); }
-}
-
-#[derive(Debug, Clone)]
-pub struct Collider {
-    pub entity: EntityId,
-    pub shape: ColliderShape,
-    pub center: Vec3,
-    pub is_trigger: bool,
-}
-
-#[derive(Debug, Clone)]
-pub enum ColliderShape {
-    Box { size: Vec3 },
-    Sphere { radius: f32 },
-    Capsule { radius: f32, height: f32 },
-}
-
-impl Collider {
-    pub fn overlaps(&self, other: &Collider) -> bool {
-        match (&self.shape, &other.shape) {
-            (ColliderShape::Box { size: sa }, ColliderShape::Box { size: sb }) => {
-                let pa = self.center;
-                let pb = other.center;
-                (pa.x - pb.x).abs() < (sa.x + sb.x) / 2.0 &&
-                (pa.y - pb.y).abs() < (sa.y + sb.y) / 2.0 &&
-                (pa.z - pb.z).abs() < (sa.z + sb.z) / 2.0
-            }
-            _ => false,
-        }
-    }
-
-    pub fn ray_intersect(&self, origin: Vec3, dir: Vec3, max_dist: f32) -> Option<RaycastHit> {
-        // Simplified AABB raycast
-        None
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct CollisionEvent {
-    pub entity_a: EntityId,
-    pub entity_b: EntityId,
-    pub is_trigger: bool,
-}
-
-pub struct RaycastHit {
-    pub entity: EntityId,
-    pub point: Vec3,
-    pub normal: Vec3,
-    pub distance: f32,
 }

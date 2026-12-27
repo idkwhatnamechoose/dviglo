@@ -1,253 +1,205 @@
-//! Engine — главный модуль запуска игры
+//! Игровой цикл: контекст, системы и фиксированный шаг времени.
+//!
+//! Логика игры — это системы (`System`): функции или структуры, которые
+//! получают `Context` и вызываются один раз за фиксированный шаг (по умолчанию 60 Гц).
+//! Так поведение не зависит от частоты кадров.
 
-use crate::scene::{Scene, Entity, Component};
-use crate::input::Input;
-use crate::math::{Vec3, Color};
-use crate::renderer::{Renderer, RenderMode};
-use crate::physics::PhysicsWorld;
-use crate::audio::AudioManager;
-use crate::resource::ResourceManager;
-use crate::scripting::ScriptEngine;
-use std::collections::HashMap;
-use std::any::TypeId;
+use crate::input::InputState;
+use crate::render::{render_scene, Renderer};
+use crate::scene::Scene;
 
-/// Конфигурация движка
-#[derive(Debug, Clone)]
-pub struct DvigloConfig {
-    pub title: String,
-    pub width: u32,
-    pub height: u32,
-    pub fullscreen: bool,
-    pub vsync: bool,
-    pub render_mode: RenderMode,
-    pub target_fps: u32,
-    pub background_color: Color,
-    pub log_level: LogLevel,
+/// Время, видимое системам.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Time {
+    /// Длительность текущего шага в секундах (фиксированная).
+    pub delta: f32,
+    /// Суммарное игровое время в секундах.
+    pub total: f32,
+    /// Номер шага, начиная с 1.
+    pub frame: u64,
 }
 
-impl Default for DvigloConfig {
-    fn default() -> Self {
-        Self {
-            title: "Dviglo Game".to_string(),
-            width: 1920,
-            height: 1080,
-            fullscreen: false,
-            vsync: true,
-            render_mode: RenderMode::Mode3D,
-            target_fps: 60,
-            background_color: Color::new(0.1, 0.1, 0.15, 1.0),
-            log_level: LogLevel::Info,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum LogLevel { Debug, Info, Warn, Error }
-
-/// Контекст — передаётся в компоненты для доступа к подсистемам
+/// Всё, что видят системы: сцена, ввод, время и журнал.
 pub struct Context {
     pub scene: Scene,
-    pub input: Input,
-    pub physics: PhysicsWorld,
-    pub audio: AudioManager,
-    pub resources: ResourceManager,
-    pub scripting: ScriptEngine,
-    pub time: TimeInfo,
-    pub delta_time: f32,
-    pub total_time: f32,
-    pub frame_count: u64,
-    pub running: bool,
+    pub input: InputState,
+    pub time: Time,
+    logs: Vec<String>,
 }
 
 impl Context {
     pub fn new() -> Self {
         Self {
-            scene: Scene::new("Main"),
-            input: Input::new(),
-            physics: PhysicsWorld::new(),
-            audio: AudioManager::new(),
-            resources: ResourceManager::new(),
-            scripting: ScriptEngine::new(),
-            time: TimeInfo::default(),
-            delta_time: 0.0,
-            total_time: 0.0,
-            frame_count: 0,
-            running: true,
+            scene: Scene::new(),
+            input: InputState::new(),
+            time: Time { delta: 0.0, total: 0.0, frame: 0 },
+            logs: Vec::new(),
         }
     }
 
-    pub fn input(&self) -> &Input { &self.input }
-    pub fn physics(&self) -> &PhysicsWorld { &self.physics }
-    pub fn audio(&self) -> &AudioManager { &self.audio }
-
-    pub fn log(&self, msg: &str) {
-        println!("[DS] {}", msg);
+    pub fn log(&mut self, message: impl Into<String>) {
+        self.logs.push(message.into());
     }
 
-    pub fn log_warn(&self, msg: &str) {
-        eprintln!("[DS WARN] {}", msg);
-    }
-
-    pub fn spawn_entity(&mut self, name: &str) -> Entity {
-        Entity::new(name)
-    }
-
-    pub fn find_entity(&self, name: &str) -> Option<&Entity> {
-        self.scene.find_by_name(name)
-    }
-
-    pub fn find_by_tag(&self, tag: &str) -> Vec<&Entity> {
-        self.scene.find_by_tag(tag)
-    }
-
-    pub fn quit(&mut self) {
-        self.running = false;
+    /// Забирает накопленные сообщения журнала.
+    pub fn take_logs(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.logs)
     }
 }
 
-/// Информация о времени
-#[derive(Debug, Clone, Default)]
-pub struct TimeInfo {
-    pub delta_time: f32,
-    pub total_time: f32,
-    pub frame_count: u64,
-    pub fps: f32,
-    pub fixed_delta_time: f32,
+impl Default for Context {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
-/// Главный объект движка
-pub struct Dviglo {
-    config: DvigloConfig,
-    context: Context,
-    component_registry: HashMap<TypeId, String>,
+/// Система — кусок игровой логики, вызываемый на каждом шаге.
+pub trait System {
+    fn update(&mut self, ctx: &mut Context);
 }
 
-impl Dviglo {
+/// Любое замыкание `FnMut(&mut Context)` — тоже система.
+impl<F> System for F
+where
+    F: FnMut(&mut Context),
+{
+    fn update(&mut self, ctx: &mut Context) {
+        (*self)(ctx);
+    }
+}
+
+pub struct Engine {
+    pub ctx: Context,
+    systems: Vec<Box<dyn System>>,
+    fixed_dt: f32,
+    accumulator: f32,
+}
+
+impl Engine {
+    /// Движок с шагом 1/60 с.
     pub fn new() -> Self {
+        Self::with_fixed_dt(1.0 / 60.0)
+    }
+
+    pub fn with_fixed_dt(fixed_dt: f32) -> Self {
+        assert!(fixed_dt > 0.0, "fixed_dt должен быть положительным");
         Self {
-            config: DvigloConfig::default(),
-            context: Context::new(),
-            component_registry: HashMap::new(),
+            ctx: Context::new(),
+            systems: Vec::new(),
+            fixed_dt,
+            accumulator: 0.0,
         }
     }
 
-    pub fn title(mut self, title: &str) -> Self {
-        self.config.title = title.to_string();
-        self
+    pub fn fixed_dt(&self) -> f32 {
+        self.fixed_dt
     }
 
-    pub fn resolution(mut self, width: u32, height: u32) -> Self {
-        self.config.width = width;
-        self.config.height = height;
-        self
+    /// Добавляет систему. Системы выполняются в порядке добавления.
+    pub fn add_system<S: System + 'static>(&mut self, system: S) {
+        self.systems.push(Box::new(system));
     }
 
-    pub fn fullscreen(mut self, fs: bool) -> Self {
-        self.config.fullscreen = fs;
-        self
-    }
-
-    pub fn render_mode(mut self, mode: RenderMode) -> Self {
-        self.config.render_mode = mode;
-        self
-    }
-
-    pub fn vsync(mut self, v: bool) -> Self {
-        self.config.vsync = v;
-        self
-    }
-
-    pub fn target_fps(mut self, fps: u32) -> Self {
-        self.config.target_fps = fps;
-        self
-    }
-
-    pub fn background_color(mut self, color: Color) -> Self {
-        self.config.background_color = color;
-        self
-    }
-
-    pub fn register<T: Component + 'static>(mut self) -> Self {
-        let name = std::any::type_name::<T>().to_string();
-        self.component_registry.insert(TypeId::of::<T>(), name);
-        self
-    }
-
-    /// Запустить основной цикл
-    pub fn run(mut self) {
-        println!("🔥 Dviglo Engine v{}", crate::VERSION);
-        println!("   Game: {}", self.config.title);
-        println!("   Resolution: {}x{}", self.config.width, self.config.height);
-        println!("   Mode: {:?}", self.config.render_mode);
-        println!("   Target FPS: {}", self.config.target_fps);
-        println!();
-
-        #[cfg(target_arch = "wasm32")]
-        self.run_web();
-
-        #[cfg(not(target_arch = "wasm32"))]
-        self.run_native();
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn run_native(&mut self) {
-        let target_dt = 1.0 / self.config.target_fps as f32;
-
-        println!("   Starting game loop...");
-
-        // Initialize scene
-        println!("   Scene: {} entities", self.context.scene.entity_count());
-        println!("   Registered components: {}", self.component_registry.len());
-        println!();
-
-        // Main game loop
-        let mut frame = 0u64;
-        let max_frames = 3; // Demo: run 3 frames then exit
-
-        while self.context.running && frame < max_frames {
-            let dt = target_dt;
-            self.context.delta_time = dt;
-            self.context.total_time += dt;
-            self.context.frame_count = frame;
-
-            // Update input
-            self.context.input.update();
-
-            // Update physics
-            self.context.physics.fixed_update(dt);
-
-            // Update scene
-            self.context.scene.update(&mut self.context, dt);
-
-            // Update scripting
-            self.context.scripting.update(dt);
-
-            // Render (would call actual renderer here)
-            // self.renderer.render(&self.context.scene);
-
-            frame += 1;
-            println!("   Frame {}: dt={:.4}s, entities={}, physics_bodies={}",
-                frame, dt, self.context.scene.entity_count(),
-                self.context.physics.body_count());
-
-            // Simulate frame time
-            std::thread::sleep(std::time::Duration::from_millis(16));
+    /// Продвигает время на `real_dt` секунд реального времени.
+    /// Возвращает количество выполненных фиксированных шагов.
+    /// Один вызов обрабатывает не больше 0.25 с, чтобы не «догонять» бесконечно.
+    pub fn tick(&mut self, real_dt: f32) -> usize {
+        self.accumulator += real_dt.clamp(0.0, 0.25);
+        let mut steps = 0;
+        while self.accumulator >= self.fixed_dt {
+            self.step();
+            self.accumulator -= self.fixed_dt;
+            steps += 1;
         }
-
-        println!();
-        println!("   Game ended after {} frames", frame);
-        println!("   Total time: {:.2}s", self.context.total_time);
+        steps
     }
 
-    #[cfg(target_arch = "wasm32")]
-    fn run_web(&mut self) {
-        use wasm_bindgen::prelude::*;
-        web_sys::console::log_1(&format!("🔥 Dviglo running in browser: {}", self.config.title).into());
-        // Web game loop would use requestAnimationFrame
+    /// Выполняет ровно `count` фиксированных шагов (удобно для тестов и headless-запуска).
+    pub fn run_steps(&mut self, count: u64) {
+        for _ in 0..count {
+            self.step();
+        }
     }
 
-    pub fn scene(&self) -> &Scene { &self.context.scene }
-    pub fn scene_mut(&mut self) -> &mut Scene { &mut self.context.scene }
-    pub fn context(&self) -> &Context { &self.context }
-    pub fn config(&self) -> &DvigloConfig { &self.config }
+    fn step(&mut self) {
+        self.ctx.time.delta = self.fixed_dt;
+        self.ctx.time.total += self.fixed_dt;
+        self.ctx.time.frame += 1;
+        for system in self.systems.iter_mut() {
+            system.update(&mut self.ctx);
+        }
+        self.ctx.input.end_frame();
+    }
+
+    /// Отрисовывает текущее состояние сцены через рендерер.
+    pub fn render(&self, renderer: &mut dyn Renderer) {
+        render_scene(&self.ctx.scene, renderer);
+    }
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::input::Key;
+    use crate::math::Vec3;
+
+    #[test]
+    fn tick_runs_fixed_steps_by_accumulated_time() {
+        let mut engine = Engine::with_fixed_dt(0.1);
+        assert_eq!(engine.tick(0.05), 0);
+        assert_eq!(engine.tick(0.05), 1);
+        assert_eq!(engine.tick(0.25), 2);
+        assert_eq!(engine.ctx.time.frame, 3);
+    }
+
+    #[test]
+    fn system_moves_entity_with_input() {
+        let mut engine = Engine::new();
+        let player = engine.ctx.scene.create_entity();
+        engine.add_system(move |ctx: &mut Context| {
+            let dir = ctx.input.axis(Key::A, Key::D);
+            let dt = ctx.time.delta;
+            if let Some(t) = ctx.scene.transform_mut(player) {
+                t.position = t.position + Vec3::new(dir * 2.0 * dt, 0.0, 0.0);
+            }
+        });
+
+        engine.ctx.input.press_key(Key::D);
+        engine.run_steps(60);
+        let x = engine.ctx.scene.transform(player).unwrap().position.x;
+        assert!((x - 2.0).abs() < 1e-3, "x = {}", x);
+    }
+
+    #[test]
+    fn input_pressed_flag_lasts_one_step() {
+        let mut engine = Engine::new();
+        let hits = std::rc::Rc::new(std::cell::Cell::new(0));
+        let hits_in_system = hits.clone();
+        engine.add_system(move |ctx: &mut Context| {
+            if ctx.input.key_pressed(Key::Space) {
+                hits_in_system.set(hits_in_system.get() + 1);
+            }
+        });
+        engine.ctx.input.press_key(Key::Space);
+        engine.run_steps(10);
+        assert_eq!(hits.get(), 1);
+    }
+
+    #[test]
+    fn render_produces_one_command_per_mesh() {
+        use crate::render::{DrawList, MeshRenderer};
+        use crate::math::Color;
+        let mut engine = Engine::new();
+        let e = engine.ctx.scene.create_entity();
+        engine.ctx.scene.add(e, MeshRenderer { color: Color::WHITE });
+        let mut list = DrawList::default();
+        engine.render(&mut list);
+        assert_eq!(list.commands.len(), 1);
+    }
 }
