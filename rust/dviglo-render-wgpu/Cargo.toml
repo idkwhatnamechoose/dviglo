@@ -1,0 +1,20 @@
+[package]
+name = "dviglo-render-wgpu"
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+authors = ["Dviglo Team"]
+description = "Dviglo Engine — GPU-рендер на wgpu и окно на winit"
+publish = false
+
+# Отдельный корень workspace: крейт исключён из rust/Cargo.toml, чтобы
+# сборка wgpu/winit не влияла на тесты ядра. Собирается отдельно:
+#   cd rust/dviglo-render-wgpu && cargo test && cargo run --example cube
+[workspace]
+
+[dependencies]
+dviglo-core = { path = "../dviglo-core" }
+wgpu = "22"
+winit = "0.30"
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "0.3"

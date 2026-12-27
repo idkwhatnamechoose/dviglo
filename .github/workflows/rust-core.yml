@@ -26,3 +26,18 @@ jobs:
     - name: Run basic game example
       working-directory: rust
       run: cargo run -p basic-game
+
+  render-wgpu:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+    - uses: actions/checkout@v4
+    - uses: dtolnay/rust-toolchain@stable
+    - name: Test and build wgpu renderer
+      working-directory: rust/dviglo-render-wgpu
+      run: |
+        cargo test
+        cargo build --examples

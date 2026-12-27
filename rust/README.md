@@ -31,16 +31,27 @@ engine.run_steps(60);
 
 ## Запуск
 
+Ядро (без GPU):
+
 ```bash
 cd rust
 cargo test --workspace
 cargo run -p basic-game
 ```
 
+Окно с кубами на wgpu (отдельный крейт, собирается из своего каталога):
+
+```bash
+cd rust/dviglo-render-wgpu
+cargo run --example cube
+```
+
+Управление в демо: WASD — камера, Q/E — вверх/вниз.
+
 ## Что ещё не сделано
 
-- GPU-рендер (wgpu) — сейчас только список команд отрисовки.
+- GPU-рендер: крейт `dviglo-render-wgpu` (wgpu 22, winit 0.30) есть, но пока без текстур, освещения от материалов и загрузки мешей из файлов.
 - Аудио, геймпады, загрузка ресурсов.
 - Динамическая физика (силы, реакции); есть только обнаружение пересечений AABB.
 - Скриптинг (DS Script на Rust) — следующий шаг.
-- `dviglo-macros` и `examples/wasm_game` исключены из workspace: они написаны под старый API.
+- `dviglo-macros`, `examples/wasm_game` и `dviglo-render-wgpu` исключены из workspace (см. `rust/Cargo.toml`).

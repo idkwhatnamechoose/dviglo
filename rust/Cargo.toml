@@ -7,9 +7,12 @@ members = [
 # Не собираются в этом workspace:
 # - dviglo-macros: proc-macro на старом API, пока не переписан
 # - examples/wasm_game: нужен wasm-target и старый API
+# - dviglo-render-wgpu: wgpu и winit собираются отдельно (свой CI-джоб),
+#   чтобы их сборка не влияла на тесты ядра
 exclude = [
     "dviglo-macros",
     "examples/wasm_game",
+    "dviglo-render-wgpu",
 ]
 resolver = "2"
 
