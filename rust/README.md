@@ -1,116 +1,46 @@
-# 🔥 Dviglo Rust Runtime
+# Dviglo Core (Rust)
 
-Полноценный runtime для написания игр на **Rust** с поддержкой всех платформ.
+Ядро движка без внешних зависимостей.
 
-## Быстрый старт
+## Что есть
 
-```bash
-# Создать новую Rust-игру
-cd rust/examples/basic_game
-cargo run
+| Модуль | Содержимое |
+|--------|-----------|
+| `math` | `Vec2`, `Vec3`, `Quat`, `Mat4` (column-major), `Color` |
+| `scene` | `Scene`: сущности с поколениями, компоненты по `TypeId`, иерархия родитель→потомки, мировые матрицы |
+| `input` | `InputState`: удержание, нажатие и отпускание клавиш за шаг, оси |
+| `physics` | AABB-коллизии в мировых координатах (`find_collisions`) |
+| `render` | `MeshRenderer`, `DrawCommand`, трейт `Renderer`, `DrawList` (headless) |
+| `engine` | `Engine`, `Context`, `System`, фиксированный шаг времени (60 Гц по умолчанию) |
 
-# Собрать для веба (WASM)
-cargo build --target wasm32-unknown-unknown --release
-
-# Собрать для консоли (нужен cross-компилятор)
-cross build --target x86_64-unknown-linux-gnu --release  # Linux
-cross build --target x86_64-pc-windows-gnu --release     # Windows
-```
-
-## Архитектура
-
-```
-rust/
-├── dviglo-core/       # Ядро: ECS, math, input, physics, audio, renderer
-├── dviglo-macros/     # Proc macros: #[game_component]
-├── examples/
-│   ├── basic_game/    # Нативная 3D игра
-│   └── wasm_game/     # WASM игра для браузера
-```
-
-## Пример компонента
+## Пример
 
 ```rust
 use dviglo_core::prelude::*;
-use dviglo_macros::game_component;
 
-#[game_component]
-struct Player {
-    speed: f32,
-    health: i32,
-}
-
-impl Player {
-    fn on_start(&mut self, ctx: &mut Context) {
-        ctx.log("Player spawned!");
+let mut engine = Engine::new();
+let e = engine.ctx.scene.create_entity();
+engine.add_system(move |ctx: &mut Context| {
+    let dt = ctx.time.delta;
+    if let Some(t) = ctx.scene.transform_mut(e) {
+        t.position.y += dt;
     }
-
-    fn on_update(&mut self, ctx: &mut Context, dt: f32) {
-        if ctx.input().key_down(Key::W) {
-            // Move forward
-        }
-        if ctx.input().key_pressed(Key::Space) {
-            // Jump
-        }
-    }
-
-    fn on_collision(&mut self, ctx: &mut Context, other: Entity) {
-        if other.has_tag("enemy") {
-            self.health -= 10;
-        }
-    }
-}
+});
+engine.run_steps(60);
 ```
 
-## Запуск игры
-
-```rust
-fn main() {
-    Dviglo::new()
-        .title("My Game")
-        .resolution(1920, 1080)
-        .register::<Player>()
-        .register::<Enemy>()
-        .run();
-}
-```
-
-## Платформы
-
-| Платформа | Target | Команда |
-|-----------|--------|---------|
-| Native PC | — | `cargo run` |
-| Web (WASM) | `wasm32-unknown-unknown` | `cargo build --target wasm32-unknown-unknown` |
-| Linux | `x86_64-unknown-linux-gnu` | `cross build --target ...` |
-| Windows | `x86_64-pc-windows-gnu` | `cross build --target ...` |
-| macOS | `x86_64-apple-darwin` | `cargo build --target ...` |
-| Android | `aarch64-linux-android` | `cross build --target ...` |
-| iOS | `aarch64-apple-ios` | `cargo build --target ...` |
-| Switch (homebrew) | `aarch64-unknown-none` | Custom toolchain |
-
-## DS Script + Rust
-
-Можно комбинировать — писать логику на Rust, а контент на DS Script:
-
-```rust
-// Rust — система боя
-#[game_component]
-struct CombatSystem { /* ... */ }
-
-// DS Script — поведение NPC
-entity Shopkeeper {
-    on update {
-        if input.key("KeyE") and distance(player) < 3.0 {
-            open_shop()
-        }
-    }
-}
-```
-
-## Тесты
+## Запуск
 
 ```bash
-cargo test                    # Все тесты
-cargo test --package dviglo-core  # Тесты ядра
-cargo bench                   # Бенчмарки
+cd rust
+cargo test --workspace
+cargo run -p basic-game
 ```
+
+## Что ещё не сделано
+
+- GPU-рендер (wgpu) — сейчас только список команд отрисовки.
+- Аудио, геймпады, загрузка ресурсов.
+- Динамическая физика (силы, реакции); есть только обнаружение пересечений AABB.
+- Скриптинг (DS Script на Rust) — следующий шаг.
+- `dviglo-macros` и `examples/wasm_game` исключены из workspace: они написаны под старый API.

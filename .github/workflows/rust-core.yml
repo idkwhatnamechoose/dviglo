@@ -1,0 +1,28 @@
+name: Rust core
+
+on:
+  push:
+    paths:
+      - 'rust/**'
+      - '.github/workflows/rust-core.yml'
+  pull_request:
+    paths:
+      - 'rust/**'
+  workflow_dispatch:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+    - uses: actions/checkout@v4
+    - uses: dtolnay/rust-toolchain@stable
+    - name: Test core and examples
+      working-directory: rust
+      run: cargo test --workspace
+    - name: Run basic game example
+      working-directory: rust
+      run: cargo run -p basic-game

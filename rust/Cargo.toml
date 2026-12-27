@@ -1,20 +1,19 @@
 [workspace]
 members = [
     "dviglo-core",
-    "dviglo-macros",
     "examples/basic_game",
+]
+# Не собираются в этом workspace:
+# - dviglo-macros: proc-macro на старом API, пока не переписан
+# - examples/wasm_game: нужен wasm-target и старый API
+exclude = [
+    "dviglo-macros",
     "examples/wasm_game",
 ]
 resolver = "2"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 authors = ["Dviglo Team"]
-
-[workspace.dependencies]
-dviglo-core = { path = "dviglo-core" }
-dviglo-macros = { path = "dviglo-macros" }
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"

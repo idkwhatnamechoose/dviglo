@@ -1,56 +1,27 @@
-//! Математические типы для 2D и 3D
+//! Математика движка: векторы, кватернионы, матрицы 4x4 и цвет.
+//!
+//! Матрицы хранятся в column-major порядке (как в OpenGL/WebGL/Vulkan):
+//! элемент строки `row` и столбца `col` лежит в `m[col * 4 + row]`.
 
-use serde::{Serialize, Deserialize};
-use std::ops::{Add, Sub, Mul, Div, Neg};
+use std::ops::{Add, Mul, Neg, Sub};
 
-/// 2D вектор
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Vec2 {
     pub x: f32,
     pub y: f32,
 }
 
 impl Vec2 {
-    pub const ZERO: Self = Self { x: 0.0, y: 0.0 };
-    pub const ONE: Self = Self { x: 1.0, y: 1.0 };
-    pub const UP: Self = Self { x: 0.0, y: 1.0 };
-    pub const RIGHT: Self = Self { x: 1.0, y: 0.0 };
-
-    pub fn new(x: f32, y: f32) -> Self { Self { x, y } }
-
-    pub fn length(&self) -> f32 { (self.x * self.x + self.y * self.y).sqrt() }
-    pub fn length_sq(&self) -> f32 { self.x * self.x + self.y * self.y }
-
-    pub fn normalized(&self) -> Self {
-        let l = self.length();
-        if l > 0.0 { Self { x: self.x / l, y: self.y / l } } else { Self::ZERO }
+    pub const fn new(x: f32, y: f32) -> Self {
+        Self { x, y }
     }
 
-    pub fn dot(a: Self, b: Self) -> f32 { a.x * b.x + a.y * b.y }
-    pub fn cross(a: Self, b: Self) -> f32 { a.x * b.y - a.y * b.x }
-    pub fn distance(a: Self, b: Self) -> f32 { (a - b).length() }
-
-    pub fn lerp(a: Self, b: Self, t: f32) -> Self {
-        Self { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
-    }
-
-    pub fn angle(&self) -> f32 { self.y.atan2(self.x) }
-
-    pub fn rotate(&self, angle: f32) -> Self {
-        let c = angle.cos();
-        let s = angle.sin();
-        Self { x: self.x * c - self.y * s, y: self.x * s + self.y * c }
+    pub fn length(self) -> f32 {
+        (self.x * self.x + self.y * self.y).sqrt()
     }
 }
 
-impl Add for Vec2 { type Output = Self; fn add(self, rhs: Self) -> Self { Self { x: self.x + rhs.x, y: self.y + rhs.y } } }
-impl Sub for Vec2 { type Output = Self; fn sub(self, rhs: Self) -> Self { Self { x: self.x - rhs.x, y: self.y - rhs.y } } }
-impl Mul<f32> for Vec2 { type Output = Self; fn mul(self, rhs: f32) -> Self { Self { x: self.x * rhs, y: self.y * rhs } } }
-impl Div<f32> for Vec2 { type Output = Self; fn div(self, rhs: f32) -> Self { Self { x: self.x / rhs, y: self.y / rhs } } }
-impl Neg for Vec2 { type Output = Self; fn neg(self) -> Self { Self { x: -self.x, y: -self.y } } }
-
-/// 3D вектор
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Vec3 {
     pub x: f32,
     pub y: f32,
@@ -58,191 +29,223 @@ pub struct Vec3 {
 }
 
 impl Vec3 {
-    pub const ZERO: Self = Self { x: 0.0, y: 0.0, z: 0.0 };
-    pub const ONE: Self = Self { x: 1.0, y: 1.0, z: 1.0 };
-    pub const UP: Self = Self { x: 0.0, y: 1.0, z: 0.0 };
-    pub const DOWN: Self = Self { x: 0.0, y: -1.0, z: 0.0 };
-    pub const FORWARD: Self = Self { x: 0.0, y: 0.0, z: -1.0 };
-    pub const BACK: Self = Self { x: 0.0, y: 0.0, z: 1.0 };
-    pub const RIGHT: Self = Self { x: 1.0, y: 0.0, z: 0.0 };
-    pub const LEFT: Self = Self { x: -1.0, y: 0.0, z: 0.0 };
+    pub const ZERO: Vec3 = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
+    pub const ONE: Vec3 = Vec3 { x: 1.0, y: 1.0, z: 1.0 };
 
-    pub fn new(x: f32, y: f32, z: f32) -> Self { Self { x, y, z } }
-
-    pub fn length(&self) -> f32 { (self.x * self.x + self.y * self.y + self.z * self.z).sqrt() }
-    pub fn length_sq(&self) -> f32 { self.x * self.x + self.y * self.y + self.z * self.z }
-
-    pub fn normalized(&self) -> Self {
-        let l = self.length();
-        if l > 0.0 { Self { x: self.x / l, y: self.y / l, z: self.z / l } } else { Self::ZERO }
+    pub const fn new(x: f32, y: f32, z: f32) -> Self {
+        Self { x, y, z }
     }
 
-    pub fn dot(a: Self, b: Self) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+    pub fn dot(self, o: Vec3) -> f32 {
+        self.x * o.x + self.y * o.y + self.z * o.z
+    }
 
-    pub fn cross(a: Self, b: Self) -> Self {
-        Self {
-            x: a.y * b.z - a.z * b.y,
-            y: a.z * b.x - a.x * b.z,
-            z: a.x * b.y - a.y * b.x,
+    pub fn cross(self, o: Vec3) -> Vec3 {
+        Vec3::new(
+            self.y * o.z - self.z * o.y,
+            self.z * o.x - self.x * o.z,
+            self.x * o.y - self.y * o.x,
+        )
+    }
+
+    pub fn length(self) -> f32 {
+        self.dot(self).sqrt()
+    }
+
+    /// Нормализованный вектор; для нулевого вектора возвращает ноль.
+    pub fn normalized(self) -> Vec3 {
+        let len = self.length();
+        if len > 1e-8 {
+            self * (1.0 / len)
+        } else {
+            Vec3::ZERO
         }
     }
-
-    pub fn distance(a: Self, b: Self) -> f32 { (a - b).length() }
-
-    pub fn lerp(a: Self, b: Self, t: f32) -> Self {
-        Self { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t }
-    }
-
-    pub fn reflect(incident: Self, normal: Self) -> Self {
-        incident - normal * (2.0 * Self::dot(incident, normal))
-    }
-
-    pub fn to_vec2(&self) -> Vec2 { Vec2::new(self.x, self.y) }
 }
 
-impl Add for Vec3 { type Output = Self; fn add(self, rhs: Self) -> Self { Self { x: self.x + rhs.x, y: self.y + rhs.y, z: self.z + rhs.z } } }
-impl Sub for Vec3 { type Output = Self; fn sub(self, rhs: Self) -> Self { Self { x: self.x - rhs.x, y: self.y - rhs.y, z: self.z - rhs.z } } }
-impl Mul<f32> for Vec3 { type Output = Self; fn mul(self, rhs: f32) -> Self { Self { x: self.x * rhs, y: self.y * rhs, z: self.z * rhs } } }
-impl Div<f32> for Vec3 { type Output = Self; fn div(self, rhs: f32) -> Self { Self { x: self.x / rhs, y: self.y / rhs, z: self.z / rhs } } }
-impl Neg for Vec3 { type Output = Self; fn neg(self) -> Self { Self { x: -self.x, y: -self.y, z: -self.z } } }
-
-impl std::fmt::Display for Vec3 {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "({}, {}, {})", self.x, self.y, self.z)
+impl Add for Vec3 {
+    type Output = Vec3;
+    fn add(self, o: Vec3) -> Vec3 {
+        Vec3::new(self.x + o.x, self.y + o.y, self.z + o.z)
     }
 }
 
-/// 4D вектор
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Vec4 { pub x: f32, pub y: f32, pub z: f32, pub w: f32 }
-
-impl Vec4 {
-    pub fn new(x: f32, y: f32, z: f32, w: f32) -> Self { Self { x, y, z, w } }
-    pub fn from_vec3(v: Vec3, w: f32) -> Self { Self { x: v.x, y: v.y, z: v.z, w } }
-    pub fn to_vec3(&self) -> Vec3 { Vec3::new(self.x / self.w, self.y / self.w, self.z / self.w) }
-}
-
-/// 4x4 матрица (column-major)
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Mat4 { pub data: [f32; 16] }
-
-impl Mat4 {
-    pub fn identity() -> Self {
-        Self { data: [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1] }
-    }
-
-    pub fn translation(x: f32, y: f32, z: f32) -> Self {
-        Self { data: [1,0,0,0, 0,1,0,0, 0,0,1,0, x,y,z,1] }
-    }
-
-    pub fn scale(x: f32, y: f32, z: f32) -> Self {
-        Self { data: [x,0,0,0, 0,y,0,0, 0,0,z,0, 0,0,0,1] }
-    }
-
-    pub fn rotation_y(angle: f32) -> Self {
-        let c = angle.cos();
-        let s = angle.sin();
-        Self { data: [c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1] }
-    }
-
-    pub fn perspective(fov: f32, aspect: f32, near: f32, far: f32) -> Self {
-        let f = 1.0 / (fov / 2.0).tan();
-        let nf = 1.0 / (near - far);
-        Self { data: [
-            f/aspect, 0, 0, 0,
-            0, f, 0, 0,
-            0, 0, (far+near)*nf, -1,
-            0, 0, 2.0*far*near*nf, 0
-        ]}
-    }
-
-    pub fn ortho(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) -> Self {
-        let rl = 1.0 / (right - left);
-        let tb = 1.0 / (top - bottom);
-        let fn_ = 1.0 / (far - near);
-        Self { data: [
-            2.0*rl, 0, 0, 0,
-            0, 2.0*tb, 0, 0,
-            0, 0, -2.0*fn_, 0,
-            -(right+left)*rl, -(top+bottom)*tb, -(far+near)*fn_, 1
-        ]}
-    }
-
-    pub fn multiply(&self, other: &Mat4) -> Mat4 {
-        let mut result = [0.0f32; 16];
-        for i in 0..4 {
-            for j in 0..4 {
-                let mut sum = 0.0;
-                for k in 0..4 {
-                    sum += self.data[k * 4 + j] * other.data[i * 4 + k];
-                }
-                result[i * 4 + j] = sum;
-            }
-        }
-        Mat4 { data: result }
+impl Sub for Vec3 {
+    type Output = Vec3;
+    fn sub(self, o: Vec3) -> Vec3 {
+        Vec3::new(self.x - o.x, self.y - o.y, self.z - o.z)
     }
 }
 
-/// Кватернион для вращений
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Quat { pub x: f32, pub y: f32, pub z: f32, pub w: f32 }
+impl Mul<f32> for Vec3 {
+    type Output = Vec3;
+    fn mul(self, s: f32) -> Vec3 {
+        Vec3::new(self.x * s, self.y * s, self.z * s)
+    }
+}
+
+impl Neg for Vec3 {
+    type Output = Vec3;
+    fn neg(self) -> Vec3 {
+        Vec3::new(-self.x, -self.y, -self.z)
+    }
+}
+
+/// Кватернион поворота (x, y, z — векторная часть, w — скалярная).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Quat {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub w: f32,
+}
+
+impl Default for Quat {
+    fn default() -> Self {
+        Quat::IDENTITY
+    }
+}
 
 impl Quat {
-    pub fn identity() -> Self { Self { x: 0.0, y: 0.0, z: 0.0, w: 1.0 } }
+    pub const IDENTITY: Quat = Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
 
-    pub fn from_axis_angle(axis: Vec3, angle: f32) -> Self {
-        let half = angle / 2.0;
+    /// Поворот вокруг оси на угол в радианах.
+    pub fn from_axis_angle(axis: Vec3, radians: f32) -> Quat {
+        let a = axis.normalized();
+        let half = radians * 0.5;
         let s = half.sin();
-        let n = axis.normalized();
-        Self { x: n.x * s, y: n.y * s, z: n.z * s, w: half.cos() }
+        Quat { x: a.x * s, y: a.y * s, z: a.z * s, w: half.cos() }
     }
 
-    pub fn from_euler(pitch: f32, yaw: f32, roll: f32) -> Self {
-        let (sp, cp) = (pitch / 2.0).sin_cos();
-        let (sy, cy) = (yaw / 2.0).sin_cos();
-        let (sr, cr) = (roll / 2.0).sin_cos();
-        Self {
-            x: cr * sp * cy + sr * cp * sy,
-            y: cr * cp * sy - sr * sp * cy,
-            z: sr * cp * cy - cr * sp * sy,
-            w: cr * cp * cy + sr * sp * sy,
+    /// Углы Эйлера в градусах: сначала roll (Z), затем pitch (X), затем yaw (Y).
+    pub fn from_euler_degrees(pitch_x: f32, yaw_y: f32, roll_z: f32) -> Quat {
+        let qx = Quat::from_axis_angle(Vec3::new(1.0, 0.0, 0.0), pitch_x.to_radians());
+        let qy = Quat::from_axis_angle(Vec3::new(0.0, 1.0, 0.0), yaw_y.to_radians());
+        let qz = Quat::from_axis_angle(Vec3::new(0.0, 0.0, 1.0), roll_z.to_radians());
+        qy * qx * qz
+    }
+
+    pub fn normalized(self) -> Quat {
+        let len = (self.x * self.x + self.y * self.y + self.z * self.z + self.w * self.w).sqrt();
+        if len < 1e-8 {
+            return Quat::IDENTITY;
         }
+        let k = 1.0 / len;
+        Quat { x: self.x * k, y: self.y * k, z: self.z * k, w: self.w * k }
     }
 
-    pub fn normalize(&self) -> Self {
-        let l = (self.x*self.x + self.y*self.y + self.z*self.z + self.w*self.w).sqrt();
-        Self { x: self.x/l, y: self.y/l, z: self.z/l, w: self.w/l }
+    /// Поворачивает вектор этим кватернионом.
+    pub fn rotate(self, v: Vec3) -> Vec3 {
+        let u = Vec3::new(self.x, self.y, self.z);
+        let t = u.cross(v) * 2.0;
+        v + t * self.w + u.cross(t)
     }
 }
 
-/// Цвет RGBA
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Color { pub r: f32, pub g: f32, pub b: f32, pub a: f32 }
+impl Mul<Quat> for Quat {
+    type Output = Quat;
+    /// Произведение Гамильтона: `a * b` применяет сначала `b`, потом `a`.
+    fn mul(self, b: Quat) -> Quat {
+        let a = self;
+        Quat {
+            x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+            y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+            z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+            w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+        }
+    }
+}
 
-impl Color {
-    pub const WHITE: Self = Self { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
-    pub const BLACK: Self = Self { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
-    pub const RED: Self = Self { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
-    pub const GREEN: Self = Self { r: 0.0, g: 1.0, b: 0.0, a: 1.0 };
-    pub const BLUE: Self = Self { r: 0.0, g: 0.0, b: 1.0, a: 1.0 };
-    pub const YELLOW: Self = Self { r: 1.0, g: 1.0, b: 0.0, a: 1.0 };
-    pub const CYAN: Self = Self { r: 0.0, g: 1.0, b: 1.0, a: 1.0 };
-    pub const MAGENTA: Self = Self { r: 1.0, g: 0.0, b: 1.0, a: 1.0 };
+/// Матрица 4x4, column-major.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Mat4 {
+    pub m: [f32; 16],
+}
 
-    pub fn new(r: f32, g: f32, b: f32, a: f32) -> Self { Self { r, g, b, a } }
-    pub fn rgb(r: f32, g: f32, b: f32) -> Self { Self { r, g, b, a: 1.0 } }
+impl Default for Mat4 {
+    fn default() -> Self {
+        Mat4::IDENTITY
+    }
+}
 
-    pub fn from_hex(hex: u32) -> Self {
-        Self {
-            r: ((hex >> 16) & 0xFF) as f32 / 255.0,
-            g: ((hex >> 8) & 0xFF) as f32 / 255.0,
-            b: (hex & 0xFF) as f32 / 255.0,
-            a: 1.0,
+impl Mat4 {
+    pub const IDENTITY: Mat4 = Mat4 {
+        m: [
+            1.0, 0.0, 0.0, 0.0, //
+            0.0, 1.0, 0.0, 0.0, //
+            0.0, 0.0, 1.0, 0.0, //
+            0.0, 0.0, 0.0, 1.0,
+        ],
+    };
+
+    /// Матрица `T * R * S` (сначала масштаб, потом поворот, потом перенос).
+    pub fn from_trs(t: Vec3, r: Quat, s: Vec3) -> Mat4 {
+        let q = r.normalized();
+        let (x, y, z, w) = (q.x, q.y, q.z, q.w);
+        let (xx, yy, zz) = (x * x, y * y, z * z);
+        let (xy, xz, yz) = (x * y, x * z, y * z);
+        let (wx, wy, wz) = (w * x, w * y, w * z);
+        Mat4 {
+            m: [
+                (1.0 - 2.0 * (yy + zz)) * s.x, 2.0 * (xy + wz) * s.x, 2.0 * (xz - wy) * s.x, 0.0,
+                2.0 * (xy - wz) * s.y, (1.0 - 2.0 * (xx + zz)) * s.y, 2.0 * (yz + wx) * s.y, 0.0,
+                2.0 * (xz + wy) * s.z, 2.0 * (yz - wx) * s.z, (1.0 - 2.0 * (xx + yy)) * s.z, 0.0,
+                t.x, t.y, t.z, 1.0,
+            ],
         }
     }
 
-    pub fn lerp(a: Self, b: Self, t: f32) -> Self {
-        Self { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t, a: a.a + (b.a - a.a) * t }
+    /// Применяет матрицу к точке (с учётом переноса).
+    pub fn transform_point(&self, p: Vec3) -> Vec3 {
+        let m = &self.m;
+        Vec3::new(
+            m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12],
+            m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13],
+            m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14],
+        )
+    }
+
+    /// Позиция (перенос) из матрицы.
+    pub fn translation(&self) -> Vec3 {
+        Vec3::new(self.m[12], self.m[13], self.m[14])
+    }
+}
+
+impl Mul for Mat4 {
+    type Output = Mat4;
+    fn mul(self, o: Mat4) -> Mat4 {
+        let mut r = [0.0f32; 16];
+        for col in 0..4 {
+            for row in 0..4 {
+                let mut sum = 0.0;
+                for k in 0..4 {
+                    sum += self.m[k * 4 + row] * o.m[col * 4 + k];
+                }
+                r[col * 4 + row] = sum;
+            }
+        }
+        Mat4 { m: r }
+    }
+}
+
+/// Цвет в диапазоне 0..1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Color {
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+    pub a: f32,
+}
+
+impl Color {
+    pub const WHITE: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
+
+    pub const fn new(r: f32, g: f32, b: f32, a: f32) -> Self {
+        Self { r, g, b, a }
+    }
+
+    pub const fn rgb(r: f32, g: f32, b: f32) -> Self {
+        Self { r, g, b, a: 1.0 }
     }
 }
 
@@ -250,24 +253,37 @@ impl Color {
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_vec3_ops() {
-        let a = Vec3::new(1.0, 2.0, 3.0);
-        let b = Vec3::new(4.0, 5.0, 6.0);
-        let c = a + b;
-        assert_eq!(c, Vec3::new(5.0, 7.0, 9.0));
+    fn approx(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-4
     }
 
     #[test]
-    fn test_vec3_normalize() {
-        let v = Vec3::new(3.0, 0.0, 4.0);
-        let n = v.normalized();
-        assert!((n.length() - 1.0).abs() < 0.001);
+    fn quat_rotates_x_axis_90_around_z_to_y() {
+        let q = Quat::from_axis_angle(Vec3::new(0.0, 0.0, 1.0), std::f32::consts::FRAC_PI_2);
+        let v = q.rotate(Vec3::new(1.0, 0.0, 0.0));
+        assert!(approx(v.x, 0.0) && approx(v.y, 1.0) && approx(v.z, 0.0), "{:?}", v);
     }
 
     #[test]
-    fn test_color_lerp() {
-        let c = Color::lerp(Color::BLACK, Color::WHITE, 0.5);
-        assert!((c.r - 0.5).abs() < 0.001);
+    fn trs_matrix_matches_quat_rotation_and_translation() {
+        let q = Quat::from_axis_angle(Vec3::new(0.0, 1.0, 0.0), std::f32::consts::FRAC_PI_2);
+        let m = Mat4::from_trs(Vec3::new(10.0, 0.0, 0.0), q, Vec3::ONE);
+        let p = m.transform_point(Vec3::new(0.0, 0.0, 1.0));
+        // Поворот Z на 90° вокруг Y даёт X, плюс перенос на 10.
+        assert!(approx(p.x, 11.0) && approx(p.y, 0.0) && approx(p.z, 0.0), "{:?}", p);
+    }
+
+    #[test]
+    fn scale_applies_before_translation() {
+        let m = Mat4::from_trs(Vec3::new(1.0, 0.0, 0.0), Quat::IDENTITY, Vec3::new(2.0, 2.0, 2.0));
+        let p = m.transform_point(Vec3::new(1.0, 0.0, 0.0));
+        assert!(approx(p.x, 3.0), "{:?}", p);
+    }
+
+    #[test]
+    fn identity_is_neutral_for_mul() {
+        let m = Mat4::from_trs(Vec3::new(1.0, 2.0, 3.0), Quat::IDENTITY, Vec3::ONE);
+        assert_eq!(Mat4::IDENTITY * m, m);
+        assert_eq!(m * Mat4::IDENTITY, m);
     }
 }
